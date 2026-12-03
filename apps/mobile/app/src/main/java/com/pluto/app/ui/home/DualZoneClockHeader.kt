@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -380,119 +381,159 @@ fun DualZoneClockHeaderChip(
         }
         .testTag("home_dual_zone_clock_chip")
     ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = PlutoSpacing.md, vertical = PlutoSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-      ) {
-        // Left: Device Local Clock
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.weight(1f)
+      val largeFontScale = LocalDensity.current.fontScale > 1.3f
+      val badgeLabel = if (snapshot.dayRolloverLabel != null) {
+        "${snapshot.offsetBadgeText} · ${snapshot.dayRolloverLabel}"
+      } else {
+        snapshot.offsetBadgeText
+      }
+
+      if (largeFontScale) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PlutoSpacing.md, vertical = PlutoSpacing.sm),
+          verticalArrangement = Arrangement.spacedBy(PlutoSpacing.xs)
         ) {
-          DayNightIndicatorIcon(
-            isDaytime = snapshot.localIsDaytime,
-            testTag = "dual_clock_local_day_night_icon"
-          )
-          Spacer(modifier = Modifier.width(PlutoSpacing.sm))
-          Column {
-            Text(
-              text = "${stringResource(R.string.dual_clock_local_prefix)} · ${snapshot.localLabel}",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.testTag("dual_clock_local_label")
-            )
-            Text(
-              text = snapshot.localTimeFormatted,
-              style = MaterialTheme.typography.titleSmall.merge(PlutoNumericStyle),
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              softWrap = false,
-              modifier = Modifier.testTag("dual_clock_local_time")
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.width(PlutoSpacing.sm))
-
-        // Center: Offset + Day Rollover Pill
-        val badgeLabel = if (snapshot.dayRolloverLabel != null) {
-          "${snapshot.offsetBadgeText} · ${snapshot.dayRolloverLabel}"
-        } else {
-          snapshot.offsetBadgeText
-        }
-        Surface(
-          shape = PlutoShapes.small,
-          color = MaterialTheme.colorScheme.surfaceVariant,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-          Text(
-            text = badgeLabel,
-            style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-              .padding(horizontal = PlutoSpacing.sm, vertical = PlutoSpacing.xs)
-              .testTag("dual_clock_offset_badge")
-          )
-        }
-
-        Spacer(modifier = Modifier.width(PlutoSpacing.sm))
-
-        // Right: Selected Home Clock
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.End,
-          modifier = Modifier.weight(1f)
-        ) {
-          Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier.weight(1f, fill = false)
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Text(
-                text = "${stringResource(R.string.dual_clock_home_prefix)} · ${snapshot.homeLabel}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                  .weight(1f, fill = false)
-                  .testTag("dual_clock_home_label")
-              )
-              Spacer(modifier = Modifier.width(2.dp))
-              Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp)
-              )
-            }
-            Text(
-              text = snapshot.homeTimeFormatted,
-              style = MaterialTheme.typography.titleSmall.merge(PlutoNumericStyle),
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              softWrap = false,
-              modifier = Modifier.testTag("dual_clock_home_time")
-            )
+            DualClockLocalBlock(snapshot = snapshot, modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(PlutoSpacing.sm))
+            DualClockHomeBlock(snapshot = snapshot, modifier = Modifier.weight(1f))
           }
+          Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+          ) {
+            DualClockOffsetBadge(label = badgeLabel)
+          }
+        }
+      } else {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PlutoSpacing.md, vertical = PlutoSpacing.sm),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          DualClockLocalBlock(snapshot = snapshot, modifier = Modifier.weight(1f))
           Spacer(modifier = Modifier.width(PlutoSpacing.sm))
-          DayNightIndicatorIcon(
-            isDaytime = snapshot.homeIsDaytime,
-            testTag = "dual_clock_home_day_night_icon"
-          )
+          DualClockOffsetBadge(label = badgeLabel)
+          Spacer(modifier = Modifier.width(PlutoSpacing.sm))
+          DualClockHomeBlock(snapshot = snapshot, modifier = Modifier.weight(1f))
         }
       }
     }
+  }
+}
+
+@Composable
+private fun DualClockLocalBlock(
+  snapshot: DualClockSnapshot,
+  modifier: Modifier = Modifier
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = modifier
+  ) {
+    DayNightIndicatorIcon(
+      isDaytime = snapshot.localIsDaytime,
+      testTag = "dual_clock_local_day_night_icon"
+    )
+    Spacer(modifier = Modifier.width(PlutoSpacing.sm))
+    Column {
+      Text(
+        text = "${stringResource(R.string.dual_clock_local_prefix)} · ${snapshot.localLabel}",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("dual_clock_local_label")
+      )
+      Text(
+        text = snapshot.localTimeFormatted,
+        style = MaterialTheme.typography.titleSmall.merge(PlutoNumericStyle),
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.testTag("dual_clock_local_time")
+      )
+    }
+  }
+}
+
+@Composable
+private fun DualClockHomeBlock(
+  snapshot: DualClockSnapshot,
+  modifier: Modifier = Modifier
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.End,
+    modifier = modifier
+  ) {
+    Column(
+      horizontalAlignment = Alignment.End,
+      modifier = Modifier.weight(1f, fill = false)
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          text = "${stringResource(R.string.dual_clock_home_prefix)} · ${snapshot.homeLabel}",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .testTag("dual_clock_home_label")
+        )
+        Spacer(modifier = Modifier.width(2.dp))
+        Icon(
+          imageVector = Icons.Rounded.KeyboardArrowDown,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(14.dp)
+        )
+      }
+      Text(
+        text = snapshot.homeTimeFormatted,
+        style = MaterialTheme.typography.titleSmall.merge(PlutoNumericStyle),
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.testTag("dual_clock_home_time")
+      )
+    }
+    Spacer(modifier = Modifier.width(PlutoSpacing.sm))
+    DayNightIndicatorIcon(
+      isDaytime = snapshot.homeIsDaytime,
+      testTag = "dual_clock_home_day_night_icon"
+    )
+  }
+}
+
+@Composable
+private fun DualClockOffsetBadge(label: String) {
+  Surface(
+    shape = PlutoShapes.small,
+    color = MaterialTheme.colorScheme.surfaceVariant,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      softWrap = false,
+      modifier = Modifier
+        .padding(horizontal = PlutoSpacing.sm, vertical = PlutoSpacing.xs)
+        .testTag("dual_clock_offset_badge")
+    )
   }
 }
 
