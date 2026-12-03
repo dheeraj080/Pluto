@@ -1,15 +1,19 @@
 package com.pluto.app.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.pluto.app.domain.model.Category
 import com.pluto.app.domain.model.CategorySpendingSummary
@@ -144,27 +148,101 @@ class InsightsStoryLayoutTest {
     assertEquals(DashboardPeriod.TODAY, selectedPeriod)
 
     // 2. Chapter 1: Spend Pulse Bento
+    composeTestRule.onNodeWithTag("insights_list")
+      .performScrollToNode(hasTestTag("insights_total_spent_card"))
     composeTestRule.onNodeWithTag("insights_total_spent_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("insights_list")
+      .performScrollToNode(hasTestTag("insights_burn_rate_card"))
     composeTestRule.onNodeWithTag("insights_burn_rate_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("insights_avg_expense_card").assertIsDisplayed()
 
     // 3. Chapter 2 & 3: Velocity Curve + Category Breakdown
-    composeTestRule.onNodeWithTag("spending_trend_card").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("category_breakdown_chart_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("insights_list")
+      .performScrollToNode(hasTestTag("spending_trend_card"))
+    composeTestRule.onNodeWithTag("spending_trend_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("insights_list")
+      .performScrollToNode(hasTestTag("category_breakdown_chart_card"))
+    composeTestRule.onNodeWithTag("category_breakdown_chart_card").assertIsDisplayed()
 
     // 4. Chapter 4: Currency Distribution with heading semantics
-    composeTestRule.onNodeWithTag("insights_currency_breakdown_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("insights_list")
+      .performScrollToNode(hasTestTag("insights_currency_breakdown_card"))
+    composeTestRule.onNodeWithTag("insights_currency_breakdown_card").assertIsDisplayed()
     composeTestRule.onNodeWithText("Currency Distribution").assert(isHeadingMatcher)
 
-    // 5. Chapter 5: Highest Expenses + Export Dock
-    composeTestRule.onNodeWithTag("insights_top_expenses_card").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("insights_export_summary_card").performScrollTo().assertIsDisplayed()
+    // 5. Chapter 5: Highest Expenses + Non-Redundant Export Dock
+    composeTestRule.onNodeWithTag("insights_list")
+      .performScrollToNode(hasTestTag("insights_top_expenses_card"))
+    composeTestRule.onNodeWithTag("insights_top_expenses_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("insights_list")
+      .performScrollToNode(hasTestTag("insights_export_summary_card"))
+    composeTestRule.onNodeWithTag("insights_export_summary_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("btn_export_pdf")
-      .performScrollTo()
       .assertIsDisplayed()
       .assertHeightIsAtLeast(48.dp)
-    composeTestRule.onNodeWithTag("btn_export_csv").assertHeightIsAtLeast(48.dp)
-    composeTestRule.onNodeWithTag("btn_share_report").assertHeightIsAtLeast(48.dp)
-    composeTestRule.onNodeWithTag("btn_copy_summary").assertHeightIsAtLeast(48.dp)
+    composeTestRule.onNodeWithTag("btn_export_csv")
+      .assertIsDisplayed()
+      .assertHeightIsAtLeast(48.dp)
+    composeTestRule.onNodeWithTag("btn_copy_summary")
+      .assertIsDisplayed()
+      .assertHeightIsAtLeast(48.dp)
+    composeTestRule.onNodeWithTag("btn_share_report").assertDoesNotExist()
+  }
+
+  @Test
+  fun `insights wide layout renders trend and category charts side by side in dark theme`() {
+    composeTestRule.setContent {
+      PlutoTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(720.dp)) {
+          InsightsContent(
+            summary = sampleSummary,
+            userSettings = sampleSettings,
+            selectedPeriod = DashboardPeriod.THIS_MONTH,
+            onPeriodSelected = {},
+            allExpenses = sampleExpenses,
+            onExpenseClick = {},
+            onShowSnackbar = {}
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("insights_total_spent_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("insights_list")
+      .performScrollToNode(hasTestTag("spending_trend_card"))
+    composeTestRule.onNodeWithTag("spending_trend_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("category_breakdown_chart_card").assertIsDisplayed()
+  }
+
+  @Test
+  fun `insights empty period renders swiss empty state`() {
+    val emptySummary = sampleSummary.copy(
+      totalHomeSpending = Money.zero(usd),
+      totalDestSpending = Money.zero(eur),
+      transactionCount = 0,
+      categoryBreakdowns = emptyList(),
+      currencyBreakdowns = emptyList(),
+      recentExpenses = emptyList(),
+      hasExpensesInPeriod = false
+    )
+
+    composeTestRule.setContent {
+      PlutoTheme {
+        InsightsContent(
+          summary = emptySummary,
+          userSettings = sampleSettings,
+          selectedPeriod = DashboardPeriod.TODAY,
+          onPeriodSelected = {},
+          allExpenses = emptyList(),
+          onExpenseClick = {},
+          onShowSnackbar = {}
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("insights_period_selector").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("insights_empty_state").assertIsDisplayed()
   }
 }

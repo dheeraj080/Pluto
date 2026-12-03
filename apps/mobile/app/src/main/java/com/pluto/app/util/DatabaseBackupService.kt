@@ -5,15 +5,16 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.pluto.app.data.local.AppDatabase
 import com.pluto.app.data.local.exchange.ExchangeRateEntity
+import com.pluto.app.data.local.exchange.ManualExchangeRateEntity
 import com.pluto.app.data.local.expense.ExpenseEntity
 import com.pluto.app.data.local.wallet.CurrencyWalletEntity
 import com.pluto.app.data.local.wallet.WalletTransactionEntity
-import com.pluto.app.domain.model.AcademicTermSettings
 import com.pluto.app.domain.model.BudgetCycleType
+import com.pluto.app.domain.model.Category
 import com.pluto.app.domain.model.Currency
+import com.pluto.app.domain.model.CustomCycleSettings
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.domain.model.ThemeMode
-import com.pluto.app.domain.model.TripSettings
-import com.pluto.app.domain.model.UserPersona
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.domain.repository.UserSettingsRepository
 import org.json.JSONArray
@@ -37,7 +38,8 @@ data class BackupSummary(
   val walletCount: Int,
   val transactionCount: Int,
   val homeCurrency: String,
-  val destinationCurrency: String
+  val destinationCurrency: String,
+  val manualRateCount: Int = 0
 )
 
 data class RestoreResult(
@@ -45,7 +47,8 @@ data class RestoreResult(
   val message: String,
   val expensesRestored: Int = 0,
   val walletsRestored: Int = 0,
-  val transactionsRestored: Int = 0
+  val transactionsRestored: Int = 0,
+  val manualRatesRestored: Int = 0
 )
 
 /**
@@ -54,7 +57,7 @@ data class RestoreResult(
  */
 object DatabaseBackupService {
 
-  private const val BACKUP_SCHEMA_VERSION = 3
+  private const val BACKUP_SCHEMA_VERSION = 2
   private const val BACKUP_APP_NAME = "Pluto"
 
   suspend fun generateBackupJson(
@@ -71,7 +74,7 @@ object DatabaseBackupService {
     val settingsObj = JSONObject().apply {
       put("homeCurrency", settings.homeCurrency.code)
       put("destinationCurrency", settings.destinationCurrency.code)
-      put("persona", settings.persona.name)
+      put("dashboardPreset", settings.dashboardPreset.name)
       put("budgetCycleType", settings.budgetCycleType.name)
       put("firstDayOfWeek", settings.firstDayOfWeek)
       put("defaultCategoryId", settings.defaultCategoryId)
@@ -86,22 +89,14 @@ object DatabaseBackupService {
       put("isPrivacyModeEnabled", settings.isPrivacyModeEnabled)
       settings.homeTimeZoneId?.let { put("homeTimeZoneId", it) }
 
-      val termObj = JSONObject().apply {
-        put("termName", settings.academicTermSettings.termName)
-        put("termStartDate", settings.academicTermSettings.termStartDate)
-        put("termEndDate", settings.academicTermSettings.termEndDate)
-        put("totalAllowanceHome", settings.academicTermSettings.totalAllowanceHome.toPlainString())
-        put("tuitionAndFixedCommittedHome", settings.academicTermSettings.tuitionAndFixedCommittedHome.toPlainString())
+      val cycleObj = JSONObject().apply {
+        put("cycleName", settings.customCycleSettings.cycleName)
+        put("startDate", settings.customCycleSettings.startDate)
+        put("endDate", settings.customCycleSettings.endDate)
+        put("totalBudgetHome", settings.customCycleSettings.totalBudgetHome.toPlainString())
+        put("fixedCommittedHome", settings.customCycleSettings.fixedCommittedHome.toPlainString())
       }
-      put("academicTermSettings", termObj)
-
-      val tripObj = JSONObject().apply {
-        put("tripName", settings.tripSettings.tripName)
-        put("tripStartDate", settings.tripSettings.tripStartDate)
-        put("tripEndDate", settings.tripSettings.tripEndDate)
-        put("totalTripBudgetHome", settings.tripSettings.totalTripBudgetHome.toPlainString())
-      }
-      put("tripSettings", tripObj)
+      put("customCycleSettings", cycleObj)
 
       val budgetsObj = JSONObject()
       settings.categoryMonthlyBudgets.forEach { (cat, amount) ->
@@ -196,6 +191,24 @@ object DatabaseBackupService {
     }
     root.put("exchangeRates", ratesArray)
 
+    // 6. Separate Manual Exchange Rate Overrides
+    val manualRates = database.manualExchangeRateDao().getAllManualRates()
+    val manualRatesArray = JSONArray()
+    manualRates.forEach { m ->
+      val obj = JSONObject().apply {
+        put("fromCurrency", m.fromCurrency)
+        put("toCurrency", m.toCurrency)
+        put("rate", m.rate)
+        put("effectiveDate", m.effectiveDate)
+        put("effectiveFrom", m.effectiveFrom)
+        put("expiresAt", m.expiresAt ?: JSONObject.NULL)
+        put("source", m.source)
+        put("updatedAt", m.updatedAt)
+      }
+      manualRatesArray.put(obj)
+    }
+    root.put("manualExchangeRates", manualRatesArray)
+
     return root.toString(2)
   }
 
@@ -205,6 +218,7 @@ object DatabaseBackupService {
     val expenseCount = root.optJSONArray("expenses")?.length() ?: 0
     val walletCount = root.optJSONArray("wallets")?.length() ?: 0
     val transactionCount = root.optJSONArray("walletTransactions")?.length() ?: 0
+    val manualRateCount = root.optJSONArray("manualExchangeRates")?.length() ?: 0
 
     val settingsObj = root.optJSONObject("settings")
     val homeCurrency = settingsObj?.optString("homeCurrency", "USD") ?: "USD"
@@ -216,7 +230,8 @@ object DatabaseBackupService {
       walletCount = walletCount,
       transactionCount = transactionCount,
       homeCurrency = homeCurrency,
-      destinationCurrency = destinationCurrency
+      destinationCurrency = destinationCurrency,
+      manualRateCount = manualRateCount
     )
   }
 
@@ -246,42 +261,47 @@ object DatabaseBackupService {
         } else {
           Currency.EUR
         }
-        val persona = try {
-          UserPersona.valueOf(settingsObj.optString("persona", UserPersona.INTERNATIONAL_STUDENT.name))
-        } catch (_: Exception) {
-          UserPersona.INTERNATIONAL_STUDENT
+        val rawPreset = settingsObj.optString("dashboardPreset", "")
+          .ifBlank { settingsObj.optString("persona", DashboardPreset.MONTHLY.name) }
+        val dashboardPreset = when (rawPreset) {
+          "INTERNATIONAL_STUDENT" -> DashboardPreset.CUSTOM_HORIZON
+          "EXPAT" -> DashboardPreset.MONTHLY
+          "TOURIST" -> DashboardPreset.DAILY_TRACKER
+          else -> runCatching { DashboardPreset.valueOf(rawPreset) }.getOrDefault(DashboardPreset.MONTHLY)
         }
-        val budgetCycle = try {
-          BudgetCycleType.valueOf(settingsObj.optString("budgetCycleType", BudgetCycleType.ACADEMIC_TERM.name))
-        } catch (_: Exception) {
-          BudgetCycleType.ACADEMIC_TERM
+        val rawCycle = settingsObj.optString("budgetCycleType", BudgetCycleType.MONTHLY.name)
+        val budgetCycle = when (rawCycle) {
+          "ACADEMIC_TERM", "TRIP" -> BudgetCycleType.CUSTOM
+          else -> runCatching { BudgetCycleType.valueOf(rawCycle) }.getOrDefault(BudgetCycleType.MONTHLY)
         }
 
-        val termObj = settingsObj.optJSONObject("academicTermSettings")
-        val termSettings = if (termObj != null) {
-          AcademicTermSettings(
-            termName = termObj.optString("termName", "Fall Semester"),
-            termStartDate = termObj.optLong("termStartDate", System.currentTimeMillis()),
-            termEndDate = termObj.optLong("termEndDate", System.currentTimeMillis() + 90L * 86400000L),
-            totalAllowanceHome = termObj.optBigDecimal("totalAllowanceHome")?.max(BigDecimal.ZERO) ?: BigDecimal("6000.00"),
-            tuitionAndFixedCommittedHome = termObj.optBigDecimal("tuitionAndFixedCommittedHome")?.max(BigDecimal.ZERO) ?: BigDecimal("1500.00")
+        val cycleObj = settingsObj.optJSONObject("customCycleSettings")
+        val legacyTermObj = settingsObj.optJSONObject("academicTermSettings")
+        val customCycleSettings = when {
+          cycleObj != null -> CustomCycleSettings(
+            cycleName = cycleObj.optString("cycleName", "Current Budget Cycle"),
+            startDate = cycleObj.optLong("startDate", System.currentTimeMillis() - (14L * 86400000L)),
+            endDate = cycleObj.optLong("endDate", System.currentTimeMillis() + (30L * 86400000L)),
+            totalBudgetHome = cycleObj.optBigDecimal("totalBudgetHome")?.max(BigDecimal.ZERO) ?: BigDecimal("3000.00"),
+            fixedCommittedHome = cycleObj.optBigDecimal("fixedCommittedHome")?.max(BigDecimal.ZERO) ?: BigDecimal("1000.00")
           )
-        } else AcademicTermSettings()
-
-        val tripObj = settingsObj.optJSONObject("tripSettings")
-        val tripSettings = if (tripObj != null) {
-          TripSettings(
-            tripName = tripObj.optString("tripName", "Current Period"),
-            tripStartDate = tripObj.optLong("tripStartDate", System.currentTimeMillis()),
-            tripEndDate = tripObj.optLong("tripEndDate", System.currentTimeMillis() + 14L * 86400000L),
-            totalTripBudgetHome = tripObj.optBigDecimal("totalTripBudgetHome")?.max(BigDecimal.ZERO) ?: BigDecimal("1500.00")
+          legacyTermObj != null -> CustomCycleSettings(
+            cycleName = legacyTermObj.optString("termName", "Current Budget Cycle"),
+            startDate = legacyTermObj.optLong("termStartDate", System.currentTimeMillis() - (14L * 86400000L)),
+            endDate = legacyTermObj.optLong("termEndDate", System.currentTimeMillis() + (90L * 86400000L)),
+            totalBudgetHome = legacyTermObj.optBigDecimal("totalAllowanceHome")?.max(BigDecimal.ZERO) ?: BigDecimal("3000.00"),
+            fixedCommittedHome = legacyTermObj.optBigDecimal("tuitionAndFixedCommittedHome")?.max(BigDecimal.ZERO) ?: BigDecimal("1000.00")
           )
-        } else TripSettings()
+          else -> CustomCycleSettings()
+        }
 
         val budgetsMap = mutableMapOf<String, BigDecimal>()
         val budgetsObj = settingsObj.optJSONObject("categoryMonthlyBudgets")
         budgetsObj?.keys()?.forEach { k ->
-          budgetsObj.optBigDecimal(k)?.takeIf { it > BigDecimal.ZERO }?.let { budgetsMap[k] = it }
+          val resolvedCatId = Category.findById(k).id
+          budgetsObj.optBigDecimal(k)?.takeIf { it > BigDecimal.ZERO }?.let { amount ->
+            budgetsMap[resolvedCatId] = (budgetsMap[resolvedCatId] ?: BigDecimal.ZERO) + amount
+          }
         }
 
         val themeMode = try {
@@ -293,12 +313,11 @@ object DatabaseBackupService {
         UserSettings(
           homeCurrency = homeCurr,
           destinationCurrency = destCurr,
-          persona = persona,
+          dashboardPreset = dashboardPreset,
           budgetCycleType = budgetCycle,
-          academicTermSettings = termSettings,
-          tripSettings = tripSettings,
+          customCycleSettings = customCycleSettings,
           firstDayOfWeek = settingsObj.optInt("firstDayOfWeek", 1),
-          defaultCategoryId = settingsObj.optString("defaultCategoryId", "food"),
+          defaultCategoryId = Category.findById(settingsObj.optString("defaultCategoryId", "food")).id,
           dailySpendingCap = settingsObj.optBigDecimal("dailySpendingCap")?.takeIf { it > BigDecimal.ZERO },
           monthlySpendingCap = settingsObj.optBigDecimal("monthlySpendingCap")?.takeIf { it > BigDecimal.ZERO },
           safeToSpendWarningThreshold = if (!settingsObj.has("safeToSpendWarningThreshold")) {
@@ -313,12 +332,9 @@ object DatabaseBackupService {
           isBiometricLockEnabled = settingsObj.optBoolean("isBiometricLockEnabled", false),
           autoLockTimeoutMinutes = settingsObj.optInt("autoLockTimeoutMinutes", 1),
           isPrivacyModeEnabled = settingsObj.optBoolean("isPrivacyModeEnabled", false),
-          homeTimeZoneId = com.pluto.app.domain.model.DualZoneClockEngine.normalizeHomeTimeZoneId(
-            if (settingsObj.has("homeTimeZoneId") && !settingsObj.isNull("homeTimeZoneId")) {
-              settingsObj.optString("homeTimeZoneId")
-            } else null,
-            homeCurr
-          )
+          homeTimeZoneId = if (settingsObj.has("homeTimeZoneId") && !settingsObj.isNull("homeTimeZoneId")) {
+            settingsObj.optString("homeTimeZoneId").trim().takeIf { it.isNotEmpty() }
+          } else null
         )
       } else null
 
@@ -408,9 +424,73 @@ object DatabaseBackupService {
       }
 
       val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+      val restoredManualByKey = linkedMapOf<Triple<String, String, Long>, ManualExchangeRateEntity>()
+      val manualPeriodsByPair = linkedMapOf<Pair<String, String>, MutableList<ManualExchangeRateEntity>>()
+
+      val manualRatesArray = root.optJSONArray("manualExchangeRates")
+      if (manualRatesArray != null) {
+        for (i in 0 until manualRatesArray.length()) {
+          val obj = manualRatesArray.getJSONObject(i)
+          val fromCode = Currency.requireByCode(obj.getString("fromCurrency")).code
+          val toCode = Currency.requireByCode(obj.getString("toCurrency")).code
+          require(fromCode != toCode) {
+            "Manual exchange rate currencies must differ, got '$fromCode'"
+          }
+          val rawRate = obj.getString("rate").trim()
+          val parsedRate = rawRate.toBigDecimalOrNull()
+            ?: throw IllegalArgumentException("Malformed manual exchange rate '$rawRate'")
+          require(parsedRate.compareTo(BigDecimal.ZERO) > 0) {
+            "Manual exchange rate must be positive, got '$rawRate'"
+          }
+          val effectiveFrom = if (obj.has("effectiveFrom") && !obj.isNull("effectiveFrom")) {
+            obj.getLong("effectiveFrom")
+          } else {
+            obj.optLong("updatedAt", System.currentTimeMillis())
+          }
+          val expiresAt = if (!obj.has("expiresAt") || obj.isNull("expiresAt")) {
+            null
+          } else {
+            obj.getLong("expiresAt").also { exp ->
+              require(exp > effectiveFrom) {
+                "Manual exchange rate expiresAt ($exp, exclusive) must be strictly after effectiveFrom ($effectiveFrom)"
+              }
+            }
+          }
+          val effectiveDate = obj.optString("effectiveDate", "").trim().takeIf { it.isNotEmpty() }
+            ?: synchronized(dateFormat) { dateFormat.format(Date(effectiveFrom)) }
+          val source = obj.optString("source", "manual_override").trim().ifEmpty { "manual_override" }
+          val updatedAt = obj.optLong("updatedAt", effectiveFrom)
+
+          val entity = ManualExchangeRateEntity(
+            fromCurrency = fromCode,
+            toCurrency = toCode,
+            rate = parsedRate.toPlainString(),
+            effectiveDate = effectiveDate,
+            effectiveFrom = effectiveFrom,
+            expiresAt = expiresAt,
+            source = source,
+            updatedAt = updatedAt
+          )
+
+          val key = Triple(fromCode, toCode, effectiveFrom)
+          require(!restoredManualByKey.containsKey(key)) {
+            "Duplicate manual exchange rate period for $fromCode->$toCode starting at $effectiveFrom"
+          }
+          val existingForPair = manualPeriodsByPair.getOrPut(fromCode to toCode) { mutableListOf() }
+          existingForPair.firstOrNull { it.overlapsWith(effectiveFrom, expiresAt) }?.let { conflict ->
+            throw IllegalArgumentException(
+              "Overlapping manual exchange rate windows for $fromCode->$toCode: [$effectiveFrom, ${expiresAt ?: "∞"}) overlaps [${conflict.effectiveFrom}, ${conflict.expiresAt ?: "∞"})"
+            )
+          }
+
+          existingForPair.add(entity)
+          restoredManualByKey[key] = entity
+        }
+      }
 
       val ratesArray = root.optJSONArray("exchangeRates")
       val restoredRates = mutableListOf<ExchangeRateEntity>()
+      val legacyManualRawByPair = linkedMapOf<Pair<String, String>, MutableList<ExchangeRateEntity>>()
       if (ratesArray != null) {
         for (i in 0 until ratesArray.length()) {
           val obj = ratesArray.getJSONObject(i)
@@ -427,32 +507,105 @@ object DatabaseBackupService {
             ?: synchronized(dateFormat) { dateFormat.format(Date(fetchedAt)) }
           val source = obj.optString("source", "backup").trim().ifEmpty { "backup" }
 
-          // Legacy manual-rate rows are intentionally skipped; custom overrides were removed.
-          if (source.startsWith("manual")) continue
-
-          restoredRates.add(
-            ExchangeRateEntity(
-              fromCurrency = fromCode,
-              toCurrency = toCode,
-              rate = parsedRate.toPlainString(),
-              effectiveDate = effectiveDate,
-              fetchedAt = fetchedAt,
-              source = source
+          // Route legacy pre-v2 manual overrides stored in exchangeRates into manual_exchange_rates
+          if (source.startsWith("manual") && fromCode != toCode) {
+            legacyManualRawByPair.getOrPut(fromCode to toCode) { mutableListOf() }.add(
+              ExchangeRateEntity(
+                fromCurrency = fromCode,
+                toCurrency = toCode,
+                rate = parsedRate.toPlainString(),
+                effectiveDate = effectiveDate,
+                fetchedAt = fetchedAt,
+                source = source
+              )
             )
-          )
+          } else {
+            restoredRates.add(
+              ExchangeRateEntity(
+                fromCurrency = fromCode,
+                toCurrency = toCode,
+                rate = parsedRate.toPlainString(),
+                effectiveDate = effectiveDate,
+                fetchedAt = fetchedAt,
+                source = source
+              )
+            )
+          }
         }
       }
+
+      // Chain consecutive legacy v1 manual rates per currency pair into non-overlapping [effectiveFrom, expiresAt) windows
+      legacyManualRawByPair.forEach { (pair, rawEntries) ->
+        val distinctFetchedCount = rawEntries.map { it.fetchedAt }.distinct().size
+        val hasDuplicateFetchedAt = distinctFetchedCount < rawEntries.size
+        val resolvedEntries = rawEntries.map { raw ->
+          val effectiveFrom = if (hasDuplicateFetchedAt) {
+            synchronized(dateFormat) {
+              try {
+                dateFormat.parse(raw.effectiveDate)?.time ?: raw.fetchedAt
+              } catch (_: Exception) {
+                raw.fetchedAt
+              }
+            }
+          } else {
+            raw.fetchedAt
+          }
+          raw to effectiveFrom
+        }.sortedBy { it.second }
+
+        resolvedEntries.forEachIndexed { idx, (raw, effectiveFrom) ->
+          val chainedExpiresAt = resolvedEntries.getOrNull(idx + 1)?.second?.takeIf { it > effectiveFrom }
+          val key = Triple(pair.first, pair.second, effectiveFrom)
+          val existingForPair = manualPeriodsByPair.getOrPut(pair) { mutableListOf() }
+          val conflicts = existingForPair.any { it.overlapsWith(effectiveFrom, chainedExpiresAt) }
+          if (!restoredManualByKey.containsKey(key) && !conflicts) {
+            val entity = ManualExchangeRateEntity(
+              fromCurrency = pair.first,
+              toCurrency = pair.second,
+              rate = raw.rate,
+              effectiveDate = raw.effectiveDate,
+              effectiveFrom = effectiveFrom,
+              expiresAt = chainedExpiresAt,
+              source = raw.source,
+              updatedAt = raw.fetchedAt
+            )
+            existingForPair.add(entity)
+            restoredManualByKey[key] = entity
+          }
+        }
+      }
+
+      val restoredManualRates = restoredManualByKey.values.toList()
 
       if (parsedSettings != null) {
         userSettingsRepository.updateSettings(parsedSettings)
       }
 
+      val hasManualSection = root.has("manualExchangeRates")
       database.withTransaction {
         if (mode == RestoreMode.REPLACE) {
           database.expenseDao().clearAll()
           database.walletTransactionDao().clearAll()
           database.currencyWalletDao().clearAll()
-          database.exchangeRateDao().clearAll()
+          if (hasManualSection) {
+            database.manualExchangeRateDao().clearAll()
+          }
+        } else if (restoredManualRates.isNotEmpty()) {
+          val existingDbManual = database.manualExchangeRateDao().getAllManualRates()
+          restoredManualRates.forEach { candidate ->
+            existingDbManual
+              .filter {
+                it.fromCurrency == candidate.fromCurrency &&
+                  it.toCurrency == candidate.toCurrency &&
+                  it.effectiveFrom != candidate.effectiveFrom
+              }
+              .firstOrNull { it.overlapsWith(candidate.effectiveFrom, candidate.expiresAt) }
+              ?.let { conflict ->
+                throw IllegalArgumentException(
+                  "Restored manual rate [${candidate.effectiveFrom}, ${candidate.expiresAt ?: "∞"}) for ${candidate.fromCurrency}->${candidate.toCurrency} overlaps existing period [${conflict.effectiveFrom}, ${conflict.expiresAt ?: "∞"})"
+                )
+              }
+          }
         }
 
         if (restoredWallets.isNotEmpty()) {
@@ -467,17 +620,23 @@ object DatabaseBackupService {
         if (restoredRates.isNotEmpty()) {
           database.exchangeRateDao().insertRates(restoredRates)
         }
+        if (restoredManualRates.isNotEmpty()) {
+          database.manualExchangeRateDao().insertManualRates(restoredManualRates)
+        }
       }
 
       RestoreResult(
         success = true,
-        message = "Successfully restored ${restoredExpenses.size} expenses, ${restoredWallets.size} wallets, and ${restoredTransactions.size} transactions.",
+        message = "Successfully restored ${restoredExpenses.size} expenses, ${restoredWallets.size} wallets, ${restoredTransactions.size} transactions, and ${restoredManualRates.size} manual rates.",
         expensesRestored = restoredExpenses.size,
         walletsRestored = restoredWallets.size,
-        transactionsRestored = restoredTransactions.size
+        transactionsRestored = restoredTransactions.size,
+        manualRatesRestored = restoredManualRates.size
       )
-    } catch (e: Exception) {
-      RestoreResult(false, "Restore failed: ${e.message ?: "Invalid or corrupted backup"}")
+    } catch (e: IllegalArgumentException) {
+      RestoreResult(false, "Restore failed: ${e.message ?: "Invalid or conflicting backup data"}")
+    } catch (_: Exception) {
+      RestoreResult(false, "Restore failed: Invalid or corrupted backup archive")
     }
   }
 

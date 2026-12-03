@@ -1,5 +1,6 @@
 package com.pluto.app.ui.expenses
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pluto.app.R
 import com.pluto.app.domain.model.Expense
@@ -153,27 +156,31 @@ fun ExpensesScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    containerColor = MaterialTheme.colorScheme.background,
     topBar = {
       TopAppBar(
         title = {
           Column {
-            Text(
-              text = "Transactions",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier
-                .plutoHeading()
-                .testTag("transactions_screen_title")
-            )
             val countText = if (currentExpenses.isNotEmpty()) {
-              "${currentExpenses.size} records"
+              "${currentExpenses.size} RECORDS"
             } else {
-              "No transactions"
+              "LEDGER"
             }
             Text(
               text = countText,
-              style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
+              style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 1.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+              text = "Transactions",
+              style = MaterialTheme.typography.headlineSmall,
+              fontWeight = FontWeight.ExtraBold,
+              color = MaterialTheme.colorScheme.onBackground,
+              modifier = Modifier
+                .plutoHeading()
+                .testTag("transactions_screen_title")
             )
           }
         },
@@ -187,7 +194,7 @@ fun ExpensesScreen(
             Icon(
               imageVector = Icons.Rounded.FileDownload,
               contentDescription = "Export Transactions as CSV",
-              tint = MaterialTheme.colorScheme.onSurfaceVariant
+              tint = MaterialTheme.colorScheme.onSurface
             )
           }
           CurrencyBadge(
@@ -205,14 +212,15 @@ fun ExpensesScreen(
           ) {
             Surface(
               shape = CircleShape,
-              color = MaterialTheme.colorScheme.primaryContainer,
-              modifier = Modifier.size(36.dp)
+              color = MaterialTheme.colorScheme.surface,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.size(38.dp)
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Icon(
                   imageVector = Icons.Rounded.AccountCircle,
                   contentDescription = "Profile and Settings",
-                  tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                  tint = MaterialTheme.colorScheme.onSurface,
                   modifier = Modifier.size(22.dp)
                 )
               }
@@ -227,8 +235,15 @@ fun ExpensesScreen(
     floatingActionButton = {
       FloatingActionButton(
         onClick = onAddExpenseClick,
+        shape = PlutoShapes.large,
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
+        elevation = FloatingActionButtonDefaults.elevation(
+          defaultElevation = 0.dp,
+          pressedElevation = 0.dp,
+          focusedElevation = 0.dp,
+          hoveredElevation = 0.dp
+        ),
         modifier = Modifier.testTag("expenses_fab_add")
       ) {
         Icon(imageVector = Icons.Rounded.Add, contentDescription = "Add Transaction")
@@ -251,13 +266,13 @@ fun ExpensesScreen(
 
       Spacer(modifier = Modifier.height(4.dp))
 
-      // List Content Grouped by Day (inner split threshold accounts for the shell navigation rail)
+      // List Content Grouped by Day (with tablet List-Detail split pane on >= 600.dp)
       BoxWithConstraints(
         modifier = Modifier
           .fillMaxSize()
           .weight(1f)
       ) {
-        val isWideLayout = maxWidth >= 520.dp
+        val isWideLayout = maxWidth >= 600.dp
 
         when (val state = listState) {
           is ExpenseListUiState.Loading -> {
@@ -304,21 +319,12 @@ fun ExpensesScreen(
                 )
               }
             } else {
-              val groupedByDay = remember(
-                state.filteredExpenses,
-                state.destinationCurrency,
-                state.homeCurrency,
-                state.destinationExchangeRate,
-                state.homeAmountById,
-                state.destinationAmountById
-              ) {
+              val groupedByDay = remember(state.filteredExpenses, state.destinationCurrency, state.destinationExchangeRate) {
                 groupExpensesByDay(
                   expenses = state.filteredExpenses,
                   destCurrency = state.destinationCurrency,
                   homeCurrency = state.homeCurrency,
-                  exchangeRate = state.destinationExchangeRate,
-                  homeAmountById = state.homeAmountById,
-                  destinationAmountById = state.destinationAmountById
+                  exchangeRate = state.destinationExchangeRate
                 )
               }
 
@@ -463,15 +469,16 @@ private fun ExpensesGroupedList(
             .fillMaxWidth()
             .padding(bottom = 12.dp),
           shape = PlutoShapes.large,
-          color = MaterialTheme.colorScheme.surface
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
             dayGroup.expenses.forEachIndexed { index, expense ->
               if (index > 0) {
                 HorizontalDivider(
                   modifier = Modifier.padding(horizontal = 16.dp),
-                  thickness = 0.8.dp,
-                  color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                  thickness = 1.dp,
+                  color = MaterialTheme.colorScheme.outline
                 )
               }
               TransactionRowItem(

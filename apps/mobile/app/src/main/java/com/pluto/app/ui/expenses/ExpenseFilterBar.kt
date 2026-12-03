@@ -125,13 +125,13 @@ internal fun ExpenseFilterBar(
         Surface(
           shape = PlutoShapes.medium,
           color = if (isDateFiltered) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            MaterialTheme.colorScheme.primary
           } else {
             MaterialTheme.colorScheme.surface
           },
           border = BorderStroke(
             1.dp,
-            if (isDateFiltered) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            if (isDateFiltered) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.outline
           ),
           modifier = Modifier
@@ -149,14 +149,14 @@ internal fun ExpenseFilterBar(
               imageVector = Icons.Rounded.CalendarToday,
               contentDescription = null,
               modifier = Modifier.size(14.dp),
-              tint = if (isDateFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+              tint = if (isDateFiltered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
               text = dateLabel,
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.SemiBold,
-              color = if (isDateFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+              color = if (isDateFiltered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
             )
@@ -164,7 +164,7 @@ internal fun ExpenseFilterBar(
               imageVector = Icons.Rounded.ArrowDropDown,
               contentDescription = null,
               modifier = Modifier.size(16.dp),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant
+              tint = if (isDateFiltered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
         }
@@ -222,13 +222,13 @@ internal fun ExpenseFilterBar(
         Surface(
           shape = PlutoShapes.medium,
           color = if (isCategoryFiltered) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            MaterialTheme.colorScheme.primary
           } else {
             MaterialTheme.colorScheme.surface
           },
           border = BorderStroke(
             1.dp,
-            if (isCategoryFiltered) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            if (isCategoryFiltered) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.outline
           ),
           modifier = Modifier
@@ -246,14 +246,14 @@ internal fun ExpenseFilterBar(
               imageVector = Icons.Rounded.Category,
               contentDescription = null,
               modifier = Modifier.size(14.dp),
-              tint = if (isCategoryFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+              tint = if (isCategoryFiltered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
               text = categoryLabel,
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.SemiBold,
-              color = if (isCategoryFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+              color = if (isCategoryFiltered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
             )
@@ -261,7 +261,7 @@ internal fun ExpenseFilterBar(
               imageVector = Icons.Rounded.ArrowDropDown,
               contentDescription = null,
               modifier = Modifier.size(16.dp),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant
+              tint = if (isCategoryFiltered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
         }
@@ -341,7 +341,8 @@ internal fun ExpenseFilterBar(
       if (filter.isActive) {
         Surface(
           shape = PlutoShapes.medium,
-          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = 48.dp)
@@ -357,14 +358,14 @@ internal fun ExpenseFilterBar(
               imageVector = Icons.Rounded.FilterAltOff,
               contentDescription = null,
               modifier = Modifier.size(16.dp),
-              tint = MaterialTheme.colorScheme.onSecondaryContainer
+              tint = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
               text = "Clear",
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSecondaryContainer
+              color = MaterialTheme.colorScheme.onSurface
             )
           }
         }

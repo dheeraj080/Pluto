@@ -41,11 +41,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pluto.app.domain.model.AcademicTermSettings
 import com.pluto.app.domain.model.Currency
+import com.pluto.app.domain.model.CustomCycleSettings
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.domain.model.Expense
 import com.pluto.app.domain.model.HomeModuleConfig
-import com.pluto.app.domain.model.UserPersona
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.ui.theme.PlutoMotion
 import com.pluto.app.ui.theme.PlutoNumericStyle
@@ -54,6 +54,11 @@ import com.pluto.app.ui.theme.plutoHeading
 import com.pluto.app.ui.theme.plutoPressableScale
 import com.pluto.app.ui.wallet.WalletViewModel
 import java.math.BigDecimal
+
+import androidx.compose.ui.res.stringResource
+import com.pluto.app.R
+import com.pluto.app.ui.theme.PlutoSwissHomeTheme
+import com.pluto.app.ui.theme.PlutoThemeDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,228 +78,237 @@ fun HomeScreen(
   onUpdateSpendingCaps: (BigDecimal?, BigDecimal?) -> Unit = { _, _ -> },
   onUpdateWarningThreshold: (BigDecimal?, Boolean) -> Unit = { _, _ -> },
   onUpdateHomeTimeZone: (String?) -> Unit = {},
-  onUpdateAcademicTermSettings: (AcademicTermSettings) -> Unit = {},
+  onUpdateCustomCycleSettings: (CustomCycleSettings) -> Unit = {},
   onUpdateHomeModules: (List<HomeModuleConfig>) -> Unit = {},
-  onApplyPersonaPreset: (UserPersona) -> Unit = {},
+  onApplyDashboardPreset: (DashboardPreset) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
-  val homeCurrency = userSettings.homeCurrency
-  val destinationCurrency = userSettings.destinationCurrency
-  val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
-  val fxStatus by dashboardViewModel.fxStatus.collectAsStateWithLifecycle()
-  val allWallets by walletViewModel.allWallets.collectAsStateWithLifecycle()
-  val portfolioValuation by walletViewModel.portfolioValuation.collectAsStateWithLifecycle()
-  val isWalletTxSubmitting by walletViewModel.isTransactionSubmitting.collectAsStateWithLifecycle()
+  PlutoSwissHomeTheme {
+    val swiss = PlutoThemeDefaults.swissHomeColors
+    val homeCurrency = userSettings.homeCurrency
+    val destinationCurrency = userSettings.destinationCurrency
+    val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+    val fxStatus by dashboardViewModel.fxStatus.collectAsStateWithLifecycle()
+    val allWallets by walletViewModel.allWallets.collectAsStateWithLifecycle()
+    val portfolioValuation by walletViewModel.portfolioValuation.collectAsStateWithLifecycle()
+    val isWalletTxSubmitting by walletViewModel.isTransactionSubmitting.collectAsStateWithLifecycle()
 
-  var showCapsDialog by remember { mutableStateOf(false) }
-  var showCategoryBudgetsDialog by remember { mutableStateOf(false) }
-  var showIncomeDialog by remember { mutableStateOf(false) }
-  var showTransferDialog by remember { mutableStateOf(false) }
-  var incomeDialogError by remember { mutableStateOf<String?>(null) }
-  var transferDialogError by remember { mutableStateOf<String?>(null) }
-  var showTimeZonePicker by remember { mutableStateOf(false) }
-  var showTermDialog by remember { mutableStateOf(false) }
-  var showCustomizeSheet by remember { mutableStateOf(false) }
+    var showCapsDialog by remember { mutableStateOf(false) }
+    var showCategoryBudgetsDialog by remember { mutableStateOf(false) }
+    var showIncomeDialog by remember { mutableStateOf(false) }
+    var showTransferDialog by remember { mutableStateOf(false) }
+    var incomeDialogError by remember { mutableStateOf<String?>(null) }
+    var transferDialogError by remember { mutableStateOf<String?>(null) }
+    var showTimeZonePicker by remember { mutableStateOf(false) }
+    var showCycleDialog by remember { mutableStateOf(false) }
+    var showCustomizeSheet by remember { mutableStateOf(false) }
 
-  if (showCapsDialog) {
-    SpendingCapsDialog(
-      userSettings = userSettings,
-      dashboardViewModel = dashboardViewModel,
-      onDismiss = { showCapsDialog = false },
-      onSave = { daily, monthly ->
-        onUpdateSpendingCaps(daily, monthly)
-        showCapsDialog = false
-      }
-    )
-  }
+    if (showCapsDialog) {
+      SpendingCapsDialog(
+        userSettings = userSettings,
+        dashboardViewModel = dashboardViewModel,
+        onDismiss = { showCapsDialog = false },
+        onSave = { daily, monthly ->
+          onUpdateSpendingCaps(daily, monthly)
+          showCapsDialog = false
+        }
+      )
+    }
 
-  if (showCategoryBudgetsDialog) {
-    CategoryBudgetsDialog(
-      userSettings = userSettings,
-      dashboardViewModel = dashboardViewModel,
-      onDismiss = { showCategoryBudgetsDialog = false },
-      onSave = { budgets ->
-        dashboardViewModel.updateCategoryBudgets(budgets)
-        showCategoryBudgetsDialog = false
-      }
-    )
-  }
+    if (showCategoryBudgetsDialog) {
+      CategoryBudgetsDialog(
+        userSettings = userSettings,
+        dashboardViewModel = dashboardViewModel,
+        onDismiss = { showCategoryBudgetsDialog = false },
+        onSave = { budgets ->
+          dashboardViewModel.updateCategoryBudgets(budgets)
+          showCategoryBudgetsDialog = false
+        }
+      )
+    }
 
-  if (showIncomeDialog) {
-    QuickIncomeDialog(
-      wallets = allWallets,
-      defaultCurrency = destinationCurrency,
-      isSubmitting = isWalletTxSubmitting,
-      errorMessage = incomeDialogError,
-      onClearError = { incomeDialogError = null },
-      onDismiss = {
-        incomeDialogError = null
-        showIncomeDialog = false
-      },
-      onConfirm = { walletId, amount, note ->
-        incomeDialogError = null
-        walletViewModel.deposit(
-          walletId = walletId,
-          amount = amount,
-          note = note,
-          onSuccess = {
-            incomeDialogError = null
-            showIncomeDialog = false
-          },
-          onError = { msg -> incomeDialogError = msg }
-        )
-      }
-    )
-  }
-
-  if (showTransferDialog) {
-    QuickTransferDialog(
-      wallets = allWallets,
-      defaultSourceCurrency = homeCurrency,
-      defaultTargetCurrency = destinationCurrency,
-      isSubmitting = isWalletTxSubmitting,
-      errorMessage = transferDialogError,
-      onClearError = { transferDialogError = null },
-      onDismiss = {
-        transferDialogError = null
-        showTransferDialog = false
-      },
-      onConfirm = { srcId, dstId, amount, note ->
-        transferDialogError = null
-        walletViewModel.transfer(
-          sourceWalletId = srcId,
-          destinationWalletId = dstId,
-          amount = amount,
-          note = note,
-          onSuccess = {
-            transferDialogError = null
-            showTransferDialog = false
-          },
-          onError = { msg -> transferDialogError = msg }
-        )
-      }
-    )
-  }
-
-  if (showTimeZonePicker) {
-    HomeTimeZonePickerSheet(
-      userSettings = userSettings,
-      onSelectTimeZone = onUpdateHomeTimeZone,
-      onDismiss = { showTimeZonePicker = false }
-    )
-  }
-
-  if (showTermDialog) {
-    TermSettingsDialog(
-      userSettings = userSettings,
-      onDismiss = { showTermDialog = false },
-      onSave = { updatedTerm ->
-        onUpdateAcademicTermSettings(updatedTerm)
-        showTermDialog = false
-      }
-    )
-  }
-
-  if (showCustomizeSheet) {
-    HomeCustomizeSheet(
-      currentPersona = userSettings.persona,
-      currentModules = userSettings.homeModules,
-      onUpdateModules = onUpdateHomeModules,
-      onApplyPersonaPreset = onApplyPersonaPreset,
-      onDismiss = { showCustomizeSheet = false }
-    )
-  }
-
-  Scaffold(
-    modifier = modifier.fillMaxSize(),
-    topBar = {
-      TopAppBar(
-        title = {
-          Text(
-            text = "Welcome back",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier
-              .plutoHeading()
-              .testTag("home_topbar_title")
-          )
+    if (showIncomeDialog) {
+      QuickIncomeDialog(
+        wallets = allWallets,
+        defaultCurrency = destinationCurrency,
+        homeCurrency = homeCurrency,
+        onGetConversionRate = { from, to -> dashboardViewModel.getConversionRate(from, to) },
+        isSubmitting = isWalletTxSubmitting,
+        errorMessage = incomeDialogError,
+        onClearError = { incomeDialogError = null },
+        onDismiss = {
+          incomeDialogError = null
+          showIncomeDialog = false
         },
-        actions = {
-          val switchChipInteraction = remember { MutableInteractionSource() }
-          Surface(
-            shape = PlutoShapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier
-              .minimumInteractiveComponentSize()
-              .plutoPressableScale(
-                enabled = true,
-                pressedScale = PlutoMotion.PressScale,
-                interactionSource = switchChipInteraction
-              )
-              .clip(PlutoShapes.medium)
-              .clickable(
-                interactionSource = switchChipInteraction,
-                indication = androidx.compose.material3.ripple(),
-                role = Role.Button
-              ) { onChangeDestinationClick() }
-              .semantics(mergeDescendants = true) {
-                contentDescription = "Change primary or reference currency. Currently ${userSettings.destinationCurrency.code} and ${userSettings.homeCurrency.code}"
-              }
-              .testTag("home_currency_switch_chip")
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.SwapHoriz,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.primary
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text = "${userSettings.destinationCurrency.code} / ${userSettings.homeCurrency.code}",
-                style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-              )
-            }
-          }
+        onConfirm = { walletId, amount, note ->
+          incomeDialogError = null
+          walletViewModel.deposit(
+            walletId = walletId,
+            amount = amount,
+            note = note,
+            onSuccess = {
+              incomeDialogError = null
+              showIncomeDialog = false
+            },
+            onError = { msg -> incomeDialogError = msg }
+          )
+        }
+      )
+    }
 
-          Spacer(modifier = Modifier.width(6.dp))
+    if (showTransferDialog) {
+      QuickTransferDialog(
+        wallets = allWallets,
+        defaultSourceCurrency = homeCurrency,
+        defaultTargetCurrency = destinationCurrency,
+        homeCurrency = homeCurrency,
+        onGetConversionRate = { from, to -> dashboardViewModel.getConversionRate(from, to) },
+        isSubmitting = isWalletTxSubmitting,
+        errorMessage = transferDialogError,
+        onClearError = { transferDialogError = null },
+        onDismiss = {
+          transferDialogError = null
+          showTransferDialog = false
+        },
+        onConfirm = { srcId, dstId, amount, note ->
+          transferDialogError = null
+          walletViewModel.transfer(
+            sourceWalletId = srcId,
+            destinationWalletId = dstId,
+            amount = amount,
+            note = note,
+            onSuccess = {
+              transferDialogError = null
+              showTransferDialog = false
+            },
+            onError = { msg -> transferDialogError = msg }
+          )
+        }
+      )
+    }
 
-          IconButton(
-            onClick = onNavigateToProfile,
-            modifier = Modifier
-              .minimumInteractiveComponentSize()
-              .testTag("home_profile_button")
-              .padding(end = 8.dp)
-          ) {
+    if (showTimeZonePicker) {
+      HomeTimeZonePickerSheet(
+        userSettings = userSettings,
+        onSelectTimeZone = onUpdateHomeTimeZone,
+        onDismiss = { showTimeZonePicker = false }
+      )
+    }
+
+    if (showCycleDialog) {
+      CycleSettingsDialog(
+        userSettings = userSettings,
+        dashboardViewModel = dashboardViewModel,
+        onDismiss = { showCycleDialog = false },
+        onSave = { updatedCycle ->
+          onUpdateCustomCycleSettings(updatedCycle)
+          showCycleDialog = false
+        }
+      )
+    }
+
+    if (showCustomizeSheet) {
+      HomeCustomizeSheet(
+        currentPreset = userSettings.dashboardPreset,
+        currentModules = userSettings.homeModules,
+        onUpdateModules = onUpdateHomeModules,
+        onApplyDashboardPreset = onApplyDashboardPreset,
+        onDismiss = { showCustomizeSheet = false }
+      )
+    }
+
+    Scaffold(
+      modifier = modifier.fillMaxSize(),
+      containerColor = swiss.canvas,
+      topBar = {
+        TopAppBar(
+          title = {
+            Text(
+              text = stringResource(R.string.home_title_overview),
+              style = MaterialTheme.typography.headlineSmall,
+              fontWeight = FontWeight.ExtraBold,
+              color = swiss.ink,
+              modifier = Modifier
+                .plutoHeading()
+                .testTag("home_topbar_title")
+            )
+          },
+          actions = {
+            val switchChipInteraction = remember { MutableInteractionSource() }
             Surface(
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.primaryContainer,
-              modifier = Modifier.size(38.dp)
+              shape = PlutoShapes.medium,
+              color = swiss.surface,
+              border = BorderStroke(1.dp, swiss.hairline),
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .plutoPressableScale(
+                  enabled = true,
+                  pressedScale = PlutoMotion.PressScale,
+                  interactionSource = switchChipInteraction
+                )
+                .clip(PlutoShapes.medium)
+                .clickable(
+                  interactionSource = switchChipInteraction,
+                  indication = androidx.compose.material3.ripple(),
+                  role = Role.Button
+                ) { onChangeDestinationClick() }
+                .semantics(mergeDescendants = true) {
+                  contentDescription = "Change local or home currency. Currently ${userSettings.destinationCurrency.code} and ${userSettings.homeCurrency.code}"
+                }
+                .testTag("home_currency_switch_chip")
             ) {
-              Box(contentAlignment = Alignment.Center) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
                 Icon(
-                  imageVector = Icons.Rounded.AccountCircle,
-                  contentDescription = "Profile and Settings",
-                  tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                  modifier = Modifier.size(24.dp)
+                  imageVector = Icons.Rounded.SwapHoriz,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                  tint = swiss.ink
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = "${userSettings.destinationCurrency.code} / ${userSettings.homeCurrency.code}",
+                  style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+                  fontWeight = FontWeight.Bold,
+                  color = swiss.ink
                 )
               }
             }
-          }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-          containerColor = MaterialTheme.colorScheme.background
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            IconButton(
+              onClick = onNavigateToProfile,
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("home_profile_button")
+                .padding(end = 8.dp)
+            ) {
+              Surface(
+                shape = CircleShape,
+                color = swiss.surface,
+                border = BorderStroke(1.dp, swiss.hairline),
+                modifier = Modifier.size(38.dp)
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = "Profile and Settings",
+                    tint = swiss.ink,
+                    modifier = Modifier.size(22.dp)
+                  )
+                }
+              }
+            }
+          },
+          colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = swiss.canvas
+          )
         )
-      )
-    }
-  ) { innerPadding ->
+      }
+    ) { innerPadding ->
     Box(
       modifier = Modifier
         .fillMaxSize()
@@ -317,7 +331,7 @@ fun HomeScreen(
             isEmptyState = true,
             onOpenCapsDialog = { showCapsDialog = true },
             onOpenCategoryBudgetsDialog = { showCategoryBudgetsDialog = true },
-            onOpenTermDialog = { showTermDialog = true },
+            onOpenCycleDialog = { showCycleDialog = true },
             onOpenTimeZonePicker = { showTimeZonePicker = true },
             onOpenCustomizeSheet = { showCustomizeSheet = true },
             onUpdateWarningThreshold = onUpdateWarningThreshold,
@@ -342,7 +356,7 @@ fun HomeScreen(
             isEmptyState = false,
             onOpenCapsDialog = { showCapsDialog = true },
             onOpenCategoryBudgetsDialog = { showCategoryBudgetsDialog = true },
-            onOpenTermDialog = { showTermDialog = true },
+            onOpenCycleDialog = { showCycleDialog = true },
             onOpenTimeZonePicker = { showTimeZonePicker = true },
             onOpenCustomizeSheet = { showCustomizeSheet = true },
             onUpdateWarningThreshold = onUpdateWarningThreshold,
@@ -374,5 +388,6 @@ fun HomeScreen(
         }
       }
     }
+  }
   }
 }

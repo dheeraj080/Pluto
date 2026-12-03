@@ -1,9 +1,14 @@
 package com.pluto.app.domain.repository
 
+import com.pluto.app.domain.model.BudgetCycleType
 import com.pluto.app.domain.model.Currency
+import com.pluto.app.domain.model.CustomCycleSettings
+import com.pluto.app.domain.model.DashboardPreset
+import com.pluto.app.domain.model.HomeModuleConfig
+import com.pluto.app.domain.model.ThemeMode
 import com.pluto.app.domain.model.UserSettings
-import kotlinx.coroutines.flow.Flow
 import java.math.BigDecimal
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Domain repository contract for user settings and preferences.
@@ -20,54 +25,49 @@ interface UserSettingsRepository {
   suspend fun getSettings(): UserSettings
 
   /**
-   * Updates the user's reference currency.
+   * Updates user reference home currency.
    */
   suspend fun updateHomeCurrency(homeCurrency: Currency)
 
   /**
-   * Updates the user's active primary spending currency.
+   * Updates user active local / destination currency.
    */
   suspend fun updateDestinationCurrency(destinationCurrency: Currency)
 
   /**
-   * Updates daily and monthly spending caps in the reference currency.
+   * Updates user daily and monthly spending caps in home currency.
    */
   suspend fun updateSpendingCaps(dailyCap: BigDecimal?, monthlyCap: BigDecimal?)
 
   /**
-   * Updates the safe-to-spend warning threshold and notification preference.
+   * Updates user safe-to-spend minimum warning threshold and notification alert preference.
    */
   suspend fun updateWarningThreshold(threshold: BigDecimal?, notificationsEnabled: Boolean = true)
 
   /**
-   * Updates category-specific monthly spending budgets in the reference currency.
+   * Updates category-specific monthly spending budgets in home currency.
    */
   suspend fun updateCategoryBudgets(categoryBudgets: Map<String, BigDecimal>)
 
   /**
-   * Updates the theme preference (System, Light, Dark).
+   * Updates user theme preference (System, Light, Dark).
    */
-  suspend fun updateThemeMode(themeMode: com.pluto.app.domain.model.ThemeMode)
+  suspend fun updateThemeMode(themeMode: ThemeMode)
 
   /**
-   * Updates the spending profile preset.
+   * Updates active dashboard layout preset (Monthly, Custom Horizon, Daily Focus).
    */
-  suspend fun updatePersona(persona: com.pluto.app.domain.model.UserPersona)
+  suspend fun updateDashboardPreset(preset: DashboardPreset)
 
   /**
-   * Updates the budget-cycle preference.
+   * Updates budget cycle preference (Monthly or Custom).
    */
-  suspend fun updateBudgetCycleType(budgetCycleType: com.pluto.app.domain.model.BudgetCycleType)
+  suspend fun updateBudgetCycleType(budgetCycleType: BudgetCycleType)
 
   /**
-   * Updates term settings and the period allowance.
+   * Updates custom budget cycle settings and horizon budget.
    */
-  suspend fun updateAcademicTermSettings(academicTermSettings: com.pluto.app.domain.model.AcademicTermSettings)
-
-  /**
-   * Updates fixed-period settings and budget.
-   */
-  suspend fun updateTripSettings(tripSettings: com.pluto.app.domain.model.TripSettings)
+  suspend fun updateCustomCycleSettings(customCycleSettings: CustomCycleSettings)
 
   /**
    * Updates biometric lock preference and timeout in minutes.
@@ -87,11 +87,10 @@ interface UserSettingsRepository {
   /**
    * Updates user's ordered list of customizable Home feed modules.
    */
-  suspend fun updateHomeModules(homeModules: List<com.pluto.app.domain.model.HomeModuleConfig>)
+  suspend fun updateHomeModules(homeModules: List<HomeModuleConfig>)
 
   /**
    * Updates full settings payload.
    */
   suspend fun updateSettings(settings: UserSettings)
 }
-

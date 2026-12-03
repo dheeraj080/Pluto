@@ -1,9 +1,12 @@
 package com.pluto.app.ui.home
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,8 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,7 +40,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,11 +49,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pluto.app.domain.model.Category
 import com.pluto.app.domain.model.Currency
 import com.pluto.app.domain.model.Money
@@ -60,7 +63,6 @@ import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.ui.components.PlutoButton
 import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.theme.PlutoNumericStyle
-import com.pluto.app.ui.theme.PlutoResponsive
 import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
 import java.math.BigDecimal
@@ -79,10 +81,10 @@ private fun formatConvertedCap(amount: BigDecimal, currency: Currency): String {
  * Dialog enabling creation and configuration of multiple category-specific budgets
  * (e.g., Food, Transport, Accommodation, Entertainment, Groceries).
  *
- * Supports input in the user's chosen currency (defaulting to the primary spending currency)
- * and automatically converts and saves each budget cap in the reference currency.
+ * Supports input in the user's chosen currency (defaulting to the Local/Destination currency)
+ * and automatically converts and saves each budget cap in the base home currency.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CategoryBudgetsDialog(
   userSettings: UserSettings,
@@ -96,6 +98,7 @@ fun CategoryBudgetsDialog(
 ) {
   val homeCurrency = userSettings.homeCurrency
   val destCurrency = userSettings.destinationCurrency
+  val fxStatus = dashboardViewModel?.fxStatus?.collectAsStateWithLifecycle()?.value
 
   var selectedBudgetCurrency by remember { mutableStateOf(destCurrency) }
   var currencyDropdownExpanded by remember { mutableStateOf(false) }
@@ -146,65 +149,60 @@ fun CategoryBudgetsDialog(
   }
 
   val rate = currentRateToBase
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
     dragHandle = { BottomSheetDefaults.DragHandle() },
     containerColor = MaterialTheme.colorScheme.surface,
     modifier = modifier.testTag("category_budgets_dialog")
   ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-      val isShortHeight = maxHeight < PlutoResponsive.ShortHeight
-      val listMaxHeight = if (isShortHeight) 160.dp else 320.dp
-      val bodyMaxHeight = PlutoResponsive.sheetBodyMaxHeight(maxHeight)
+    Box(
+      modifier = Modifier.fillMaxWidth(),
+      contentAlignment = Alignment.TopCenter
+    ) {
       Column(
         modifier = Modifier
+          .widthIn(max = 640.dp)
           .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
           .navigationBarsPadding()
           .imePadding()
-      ) {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = bodyMaxHeight)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 12.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+          .padding(horizontal = 24.dp)
+          .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
       ) {
         Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.weight(1f)
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Icon(
-            imageVector = Icons.Rounded.Category,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp)
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(
-            text = "Category Budgets",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Category,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Category Budgets",
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold
+            )
+          }
+          IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.minimumInteractiveComponentSize()
+          ) {
+            Icon(Icons.Rounded.Close, contentDescription = "Close")
+          }
         }
-        IconButton(
-          onClick = onDismiss,
-          modifier = Modifier.minimumInteractiveComponentSize()
-        ) {
-          Icon(Icons.Rounded.Close, contentDescription = "Close")
-        }
-      }
+
         Text(
-          text = "Set individual monthly spending limits for each category. Values set in other currencies are converted and tracked in your reference currency (${homeCurrency.code}).",
+          text = "Set individual monthly spending limits for each category. Values set in other currencies are converted and tracked in your home currency (${homeCurrency.code}).",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -245,7 +243,7 @@ fun CategoryBudgetsDialog(
 
             if (homeCurrency.code != destCurrency.code) {
               DropdownMenuItem(
-                text = { Text(text = "${homeCurrency.flagEmoji} ${homeCurrency.code} - Reference Currency") },
+                text = { Text(text = "${homeCurrency.flagEmoji} ${homeCurrency.code} - Home Currency") },
                 onClick = {
                   selectedBudgetCurrency = homeCurrency
                   currencyDropdownExpanded = false
@@ -280,18 +278,30 @@ fun CategoryBudgetsDialog(
               modifier = Modifier.padding(10.dp)
             )
           }
+        } else if (selectedBudgetCurrency == destCurrency && fxStatus != null && fxStatus.isStale) {
+          Surface(
+            shape = PlutoShapes.medium,
+            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("category_budgets_stale_fx_notice")
+          ) {
+            Text(
+              text = "Using a stale cached FX rate for ${selectedBudgetCurrency.code} → ${homeCurrency.code}.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
+              modifier = Modifier.padding(10.dp)
+            )
+          }
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
-
-        // Scrollable list of categories
-        LazyColumn(
-          modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = listMaxHeight),
+        // Scroll-friendly category list (flows inside sheet verticalScroll so IME never clips buttons)
+        Column(
+          modifier = Modifier.fillMaxWidth(),
           verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-          items(Category.DEFAULT_CATEGORIES, key = { it.id }) { cat ->
+          Category.DEFAULT_CATEGORIES.forEach { cat ->
             val currentValue = budgetInputs[cat.id] ?: ""
             val parsed = currentValue.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO }
             val inHome = parsed?.let {
@@ -304,33 +314,36 @@ fun CategoryBudgetsDialog(
 
             Surface(
               shape = PlutoShapes.medium,
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+              color = MaterialTheme.colorScheme.surface,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               modifier = Modifier.fillMaxWidth()
             ) {
-              Row(
+              BoxWithConstraints(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                  .padding(horizontal = 12.dp, vertical = 8.dp)
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = cat.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                  )
-                  if (selectedBudgetCurrency != homeCurrency && inHome != null) {
+                val fontScale = LocalDensity.current.fontScale
+                val stackInput = maxWidth < 330.dp || fontScale >= 1.3f
+
+                val labelColumn: @Composable (Modifier) -> Unit = { m ->
+                  Column(modifier = m) {
                     Text(
-                      text = "≈ ${Money.of(inHome, homeCurrency).format()} ${homeCurrency.code}",
-                      style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-                      color = MaterialTheme.colorScheme.primary,
-                      fontSize = 10.sp
+                      text = cat.name,
+                      style = MaterialTheme.typography.bodyMedium,
+                      fontWeight = FontWeight.SemiBold
                     )
+                    if (selectedBudgetCurrency != homeCurrency && inHome != null) {
+                      Text(
+                        text = "≈ ${Money.of(inHome, homeCurrency).format()} ${homeCurrency.code}",
+                        style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+                        color = MaterialTheme.colorScheme.primary
+                      )
+                    }
                   }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val inputField: @Composable (Modifier) -> Unit = { m ->
                   OutlinedTextField(
                     value = currentValue,
                     onValueChange = { newVal ->
@@ -353,13 +366,16 @@ fun CategoryBudgetsDialog(
                     },
                     trailingIcon = {
                       if (currentValue.isNotEmpty()) {
-                        IconButton(onClick = {
-                          editedCategories[cat.id] = true
-                          budgetInputs.remove(cat.id)
-                        }) {
+                        IconButton(
+                          onClick = {
+                            editedCategories[cat.id] = true
+                            budgetInputs.remove(cat.id)
+                          },
+                          modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
                           Icon(
                             imageVector = Icons.Rounded.Clear,
-                            contentDescription = "Clear",
+                            contentDescription = "Clear ${cat.name} budget",
                             modifier = Modifier.size(16.dp)
                           )
                         }
@@ -367,31 +383,49 @@ fun CategoryBudgetsDialog(
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
-                      keyboardType = if (selectedBudgetCurrency.decimalPlaces == 0) KeyboardType.Number else KeyboardType.Decimal
+                      keyboardType = if (selectedBudgetCurrency.decimalPlaces == 0) KeyboardType.Number else KeyboardType.Decimal,
+                      imeAction = ImeAction.Next
                     ),
                     shape = PlutoShapes.small,
-                    modifier = Modifier
-                      .width(130.dp)
-                      .testTag("category_budget_input_${cat.id}")
+                    modifier = m.testTag("category_budget_input_${cat.id}")
                   )
+                }
+
+                if (stackInput) {
+                  Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                  ) {
+                    labelColumn(Modifier.fillMaxWidth())
+                    inputField(Modifier.fillMaxWidth())
+                  }
+                } else {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                    labelColumn(Modifier.weight(1f))
+                    inputField(Modifier.widthIn(min = 132.dp, max = 160.dp))
+                  }
                 }
               }
             }
           }
         }
-        }
 
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 12.dp),
-          horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.md),
-          verticalAlignment = Alignment.CenterVertically
+        Spacer(modifier = Modifier.height(6.dp))
+
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.sm),
+          verticalArrangement = Arrangement.spacedBy(PlutoSpacing.sm)
         ) {
           TextButton(
             onClick = { onSave(emptyMap()) },
-            modifier = Modifier.testTag("dialog_clear_all_category_budgets")
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("dialog_clear_all_category_budgets")
           ) {
             Text("Clear All", color = MaterialTheme.colorScheme.error)
           }

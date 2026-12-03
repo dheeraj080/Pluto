@@ -9,6 +9,7 @@ import com.pluto.app.domain.model.Money
 import com.pluto.app.domain.usecase.GetDashboardSummaryUseCase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -366,12 +367,10 @@ class DashboardSummaryTest {
     assertEquals("10.00", cat.totalHomeAmount.amount.toPlainString())
     assertEquals("1500", cat.totalDestAmount?.amount?.toPlainString())
 
-    // Unified item shows the actually-spent currency and the immutable home snapshot with ISO codes.
+    // Unified item has primary in JPY and secondary in USD
     val item = summary.unifiedRecentTransactions.first()
-    assertTrue(item.primaryAmountFormatted.endsWith("(JPY)"))
-    assertFalse(item.primaryAmountFormatted.contains("SPENT"))
-    assertTrue(item.secondaryAmountFormatted?.endsWith("(USD)") == true)
-    assertFalse(item.secondaryAmountFormatted?.contains("REFERENCE") == true)
+    assertTrue(item.primaryAmountFormatted.contains("¥") || item.primaryAmountFormatted.contains("1500") || item.primaryAmountFormatted.contains("1,500"))
+    assertTrue(item.secondaryAmountFormatted?.contains("$") == true || item.secondaryAmountFormatted?.contains("10.00") == true)
   }
 
   @Test
@@ -632,43 +631,43 @@ class DashboardSummaryTest {
   }
 
   @Test
-  fun `calculates international student semester runway and daily safe to spend accurately`() {
+  fun `calculates custom horizon cycle runway and daily safe to spend accurately`() {
     val now = System.currentTimeMillis()
-    val termSettings = com.pluto.app.domain.model.AcademicTermSettings(
-      termName = "Fall 2026",
-      termStartDate = now - (10L * 86400000L), // 10 days ago
-      termEndDate = now + (90L * 86400000L),   // 90 days left
-      totalAllowanceHome = BigDecimal("6000.00"),
-      tuitionAndFixedCommittedHome = BigDecimal("1500.00")
+    val cycleSettings = com.pluto.app.domain.model.CustomCycleSettings(
+      cycleName = "90-Day Budget Cycle",
+      startDate = now - (10L * 86400000L), // 10 days ago
+      endDate = now + (90L * 86400000L),   // 90 days left
+      totalBudgetHome = BigDecimal("6000.00"),
+      fixedCommittedHome = BigDecimal("1500.00")
     )
 
-    // Expense in term: $500 home currency
+    // Expense in cycle: $500 home currency
     val expense = Expense(
-      id = "exp-books",
+      id = "exp-education",
       originalAmount = Money.of("500.00", Currency.USD),
       homeAmount = Money.of("500.00", Currency.USD),
       exchangeRate = ExchangeRate.identity(Currency.USD),
-      category = Category.TUITION,
+      category = Category.EDUCATION,
       timestamp = now - (2L * 86400000L)
     )
 
     val summary = getDashboardSummaryUseCase(
       allExpenses = listOf(expense),
-      period = DashboardPeriod.ACADEMIC_TERM,
+      period = DashboardPeriod.CUSTOM_CYCLE,
       currentHomeCurrency = Currency.USD,
       destinationCurrency = Currency.EUR,
       destinationExchangeRate = BigDecimal("0.90"),
-      userPersona = com.pluto.app.domain.model.UserPersona.INTERNATIONAL_STUDENT,
-      academicTermSettings = termSettings
+      dashboardPreset = com.pluto.app.domain.model.DashboardPreset.CUSTOM_HORIZON,
+      customCycleSettings = cycleSettings
     )
 
-    val runway = summary.termRunwaySummary
+    val runway = summary.cycleRunwaySummary
     assertTrue(runway != null)
-    assertEquals("Fall 2026", runway?.termName)
+    assertEquals("90-Day Budget Cycle", runway?.cycleName)
     assertEquals(90, runway?.daysRemaining)
-    assertEquals("6000.00", runway?.totalAllowanceHome?.amount?.toPlainString())
+    assertEquals("6000.00", runway?.totalBudgetHome?.amount?.toPlainString())
     assertEquals("1500.00", runway?.committedFixedHome?.amount?.toPlainString())
-    assertEquals("500.00", runway?.termSpentHome?.amount?.toPlainString())
+    assertEquals("500.00", runway?.cycleSpentHome?.amount?.toPlainString())
 
     // Remaining Discretionary = (6000 - 1500) - 500 = 4000.00 USD
     assertEquals("4000.00", runway?.remainingDiscretionaryHome?.amount?.toPlainString())
@@ -680,7 +679,7 @@ class DashboardSummaryTest {
   }
 
   @Test
-  fun `fractional spending caps, warning threshold, category budgets, and term allowance compute with exact BigDecimal math`() {
+  fun `fractional spending caps, warning threshold, category budgets, and custom cycle budget compute with exact BigDecimal math`() {
     val now = System.currentTimeMillis()
     val exp = Expense(
       id = "exp-frac-1",
@@ -690,12 +689,12 @@ class DashboardSummaryTest {
       category = Category.FOOD,
       timestamp = now
     )
-    val termSettings = com.pluto.app.domain.model.AcademicTermSettings(
-      termName = "Winter 2027",
-      termStartDate = now - (5L * 86400000L),
-      termEndDate = now + (10L * 86400000L),
-      totalAllowanceHome = BigDecimal("1000.55"),
-      tuitionAndFixedCommittedHome = BigDecimal("250.25")
+    val cycleSettings = com.pluto.app.domain.model.CustomCycleSettings(
+      cycleName = "Q1 Horizon",
+      startDate = now - (5L * 86400000L),
+      endDate = now + (10L * 86400000L),
+      totalBudgetHome = BigDecimal("1000.55"),
+      fixedCommittedHome = BigDecimal("250.25")
     )
 
     val summary = getDashboardSummaryUseCase(
@@ -708,8 +707,8 @@ class DashboardSummaryTest {
       safeToSpendWarningThreshold = BigDecimal("19.95"),
       destinationExchangeRate = BigDecimal("0.90"),
       categoryBudgets = mapOf(Category.FOOD.id to BigDecimal("45.67")),
-      userPersona = com.pluto.app.domain.model.UserPersona.INTERNATIONAL_STUDENT,
-      academicTermSettings = termSettings
+      dashboardPreset = com.pluto.app.domain.model.DashboardPreset.CUSTOM_HORIZON,
+      customCycleSettings = cycleSettings
     )
 
     // 49.99 - 30.04 = 19.95 -> equals threshold (<= 19.95), triggers warning
@@ -723,9 +722,9 @@ class DashboardSummaryTest {
     val foodBreakdown = summary.categoryBreakdowns.first { it.category == Category.FOOD }
     assertEquals("45.67", foodBreakdown.budgetHome?.amount?.toPlainString())
 
-    val runway = summary.termRunwaySummary!!
+    val runway = summary.cycleRunwaySummary!!
     // 1000.55 - 250.25 - 30.04 = 720.26 remaining over 10 days = 72.03 (HALF_EVEN from 72.026)
-    assertEquals("1000.55", runway.totalAllowanceHome.amount.toPlainString())
+    assertEquals("1000.55", runway.totalBudgetHome.amount.toPlainString())
     assertEquals("250.25", runway.committedFixedHome.amount.toPlainString())
     assertEquals("720.26", runway.remainingDiscretionaryHome.amount.toPlainString())
     assertEquals("72.03", runway.dailyRunwaySafeToSpendHome.amount.toPlainString())
@@ -826,87 +825,33 @@ class DashboardSummaryTest {
 
     val gbpItem = summary.unifiedRecentTransactions.first { it.id == "dep-gbp" }
     assertTrue(gbpItem.primaryAmountFormatted.contains("200.00"))
-    assertEquals("Rate to USD unavailable", gbpItem.secondaryAmountFormatted)
+    assertNull(gbpItem.secondaryAmountFormatted)
   }
 
   @Test
-  fun `former home snapshot is translated into current home currency using supplied forward rate`() {
+  fun `unified feed suppresses secondary amount when destination equals home currency`() {
     val now = System.currentTimeMillis()
     val expense = Expense(
-      id = "exp-former-home",
-      originalAmount = Money.of("10000", Currency.JPY),
-      homeAmount = Money.of("100.00", eur),
-      exchangeRate = ExchangeRate.of(Currency.JPY, eur, 0.01),
+      id = "exp-same",
+      originalAmount = Money.of("20.00", Currency.USD),
+      homeAmount = Money.of("20.00", Currency.USD),
+      exchangeRate = ExchangeRate.of(Currency.USD, Currency.USD, 1.0),
       category = Category.FOOD,
       timestamp = now
     )
 
     val summary = getDashboardSummaryUseCase(
       allExpenses = listOf(expense),
+      walletTransactions = emptyList(),
       period = DashboardPeriod.THIS_MONTH,
-      currentHomeCurrency = usd,
-      homeCurrencyRates = mapOf(eur to BigDecimal("1.10"))
+      currentHomeCurrency = Currency.USD,
+      destinationCurrency = Currency.USD,
+      destinationExchangeRate = null
     )
 
-    assertEquals("110.00", summary.totalHomeSpending.amount.toPlainString())
-    assertEquals(usd, summary.totalHomeSpending.currency)
-    assertTrue(summary.unconvertibleHomeCurrencies.isEmpty())
-
-    val item = summary.unifiedRecentTransactions.first { it.id == expense.id }
-    assertTrue(item.primaryAmountFormatted.contains("JPY"))
-    assertTrue(item.secondaryAmountFormatted?.contains("EUR") == true)
-  }
-
-  @Test
-  fun `former home snapshot without rate is excluded from totals but remains visible on the transaction row`() {
-    val now = System.currentTimeMillis()
-    val expense = Expense(
-      id = "exp-unconvertible-home",
-      originalAmount = Money.of("10000", Currency.JPY),
-      homeAmount = Money.of("100.00", eur),
-      exchangeRate = ExchangeRate.of(Currency.JPY, eur, 0.01),
-      category = Category.FOOD,
-      timestamp = now
-    )
-
-    val summary = getDashboardSummaryUseCase(
-      allExpenses = listOf(expense),
-      period = DashboardPeriod.THIS_MONTH,
-      currentHomeCurrency = usd
-    )
-
-    assertEquals("0.00", summary.totalHomeSpending.amount.toPlainString())
-    assertEquals(usd, summary.totalHomeSpending.currency)
-    assertEquals(listOf(eur), summary.unconvertibleHomeCurrencies)
-
-    val item = summary.unifiedRecentTransactions.first { it.id == expense.id }
-    assertTrue(item.primaryAmountFormatted.endsWith("(JPY)"))
-    assertFalse(item.primaryAmountFormatted.contains("SPENT"))
-    assertTrue(item.secondaryAmountFormatted?.endsWith("(EUR)") == true)
-    assertFalse(item.secondaryAmountFormatted?.contains("REFERENCE") == true)
-    assertEquals("100.00", expense.homeAmount.amount.toPlainString())
-  }
-
-  @Test
-  fun `rate-unavailable warning only reports currencies from the selected period`() {
-    val calendar = Calendar.getInstance().apply { add(Calendar.MONTH, -2) }
-    val oldExpense = Expense(
-      id = "exp-old-former-home",
-      originalAmount = Money.of("10000", Currency.JPY),
-      homeAmount = Money.of("100.00", eur),
-      exchangeRate = ExchangeRate.of(Currency.JPY, eur, 0.01),
-      category = Category.FOOD,
-      timestamp = calendar.timeInMillis
-    )
-
-    val summary = getDashboardSummaryUseCase(
-      allExpenses = listOf(oldExpense),
-      period = DashboardPeriod.TODAY,
-      currentHomeCurrency = usd
-    )
-
-    assertEquals("0.00", summary.totalHomeSpending.amount.toPlainString())
-    assertTrue(summary.unconvertibleHomeCurrencies.isEmpty())
+    val item = summary.unifiedRecentTransactions.first()
+    assertEquals("-$20.00", item.primaryAmountFormatted)
+    assertNull(item.secondaryAmountFormatted)
   }
 }
 

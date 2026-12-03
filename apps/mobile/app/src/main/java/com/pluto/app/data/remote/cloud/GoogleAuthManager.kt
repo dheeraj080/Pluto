@@ -157,7 +157,7 @@ fun onGoogleSignInClicked(
       onAuthCancelled()
     } catch (e: Exception) {
       Log.e(TAG, "Google Sign-In failed", e)
-      onAuthError(e.localizedMessage ?: "Google Sign-In failed")
+      onAuthError("Unable to complete Google Sign-In. Check your connection or continue offline.")
     }
   }
 }
@@ -190,6 +190,7 @@ fun GoogleSignInButton(
   onAuthError: (String) -> Unit,
   modifier: Modifier = Modifier,
   onAuthCancelled: () -> Unit = {},
+  onLoadingChanged: (Boolean) -> Unit = {},
   buttonTestTag: String = "google_sign_in_button",
   buttonLabel: String = "Sign in with Google"
 ) {
@@ -200,21 +201,26 @@ fun GoogleSignInButton(
 
   Button(
     onClick = {
+      if (isLoading) return@Button
       isLoading = true
+      onLoadingChanged(true)
       onGoogleSignInClicked(
         context = context,
         credentialManager = credentialManager,
         onAuthSuccess = {
           isLoading = false
+          onLoadingChanged(false)
           onAuthSuccess()
         },
         onAuthError = { errorMsg ->
           isLoading = false
+          onLoadingChanged(false)
           onAuthError(errorMsg)
         },
         scope = coroutineScope,
         onAuthCancelled = {
           isLoading = false
+          onLoadingChanged(false)
           onAuthCancelled()
         }
       )

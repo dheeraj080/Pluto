@@ -59,6 +59,6 @@ class ExpenseExportServiceTest {
     )
 
     assertTrue(csv.contains("Transaction ID,Date,Category"))
-    assertTrue(csv.contains("# Reference Equivalent: immutable snapshot recorded per transaction (current reference: USD)"))
+    assertTrue(csv.contains("Home Reference Currency: USD"))
   }
 }

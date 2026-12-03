@@ -36,13 +36,12 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PieChart
-import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
@@ -83,6 +82,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pluto.app.domain.model.CategorySpendingSummary
 import com.pluto.app.domain.model.CurrencyWallet
+import com.pluto.app.domain.model.CycleRunwaySummary
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.domain.model.DashboardSummary
 import com.pluto.app.domain.model.HomeLayoutPresets
 import com.pluto.app.domain.model.HomeModuleConfig
@@ -90,22 +91,23 @@ import com.pluto.app.domain.model.HomeModuleId
 import com.pluto.app.domain.model.Money
 import com.pluto.app.domain.model.PortfolioValuationSummary
 import com.pluto.app.domain.model.RunwayPaceStatus
-import com.pluto.app.domain.model.TermRunwaySummary
-import com.pluto.app.domain.model.UserPersona
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.domain.model.WalletValuation
+import com.pluto.app.ui.components.DualCurrencyAmountView
 import com.pluto.app.ui.components.PlutoButton
 import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.components.PlutoCard
+import com.pluto.app.ui.components.dualAmount
+import com.pluto.app.ui.components.pairedAmount
 import com.pluto.app.ui.theme.PlutoMotion
 import com.pluto.app.ui.theme.PlutoNumericStyle
 import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
+import com.pluto.app.ui.theme.PlutoSwissHomeTheme
 import com.pluto.app.ui.theme.PlutoThemeDefaults
 import com.pluto.app.ui.theme.plutoHeading
 import com.pluto.app.ui.theme.plutoPressableScale
 import com.pluto.app.ui.theme.rememberPrefersReducedMotion
-import com.pluto.app.ui.theme.useLargeFontLayout
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
@@ -114,12 +116,13 @@ import java.util.Locale
 
 /**
  * Stacked Dual Wallet Hero:
- * - Back card: Warm Harvest Gold / Sand reference wallet account.
- * - Front card: Deep Forest Green (or Deep Emerald in dark mode) primary wallet
+ * - Back card: Warm Harvest Gold / Sand Home Reserve account.
+ * - Front card: Deep Forest Green (or Deep Emerald in dark mode) Active Travel Wallet
  *   with an inline Dual-Zone Clock row in the header.
  */
 @Composable
 fun StackedCardsHero(
+  summary: DashboardSummary,
   portfolioValuation: PortfolioValuationSummary?,
   userSettings: UserSettings,
   wallets: List<CurrencyWallet> = emptyList(),
@@ -131,25 +134,37 @@ fun StackedCardsHero(
   val homeCurrency = userSettings.homeCurrency
   val destinationCurrency = userSettings.destinationCurrency
 
-  val primaryWallet = wallets.find { it.currency.code.equals(destinationCurrency.code, ignoreCase = true) }
+  val travelWallet = wallets.find { it.currency.code.equals(destinationCurrency.code, ignoreCase = true) }
     ?: wallets.firstOrNull { !it.currency.code.equals(homeCurrency.code, ignoreCase = true) }
     ?: wallets.firstOrNull()
 
   val homeWallet = wallets.find { it.currency.code.equals(homeCurrency.code, ignoreCase = true) }
     ?: wallets.getOrNull(1)
 
-  val primaryWalletBalance = primaryWallet?.balance?.format()
-    ?: "${destinationCurrency.symbol}0.00"
+  fun homeEquivalentFor(wallet: CurrencyWallet?): Money? {
+    if (wallet == null) return null
+    val valued = portfolioValuation?.walletValuations
+      ?.filterIsInstance<WalletValuation.Valued>()
+      ?.firstOrNull { it.wallet.id == wallet.id }
+    return valued?.homeValue ?: wallet.balance.takeIf {
+      wallet.currency.code.equals(homeCurrency.code, ignoreCase = true)
+    }
+  }
 
-  val homeWalletBalance = homeWallet?.balance?.format()
-    ?: "${homeCurrency.symbol}0.00"
+  val travelWalletAmount = travelWallet?.let { wallet ->
+    pairedAmount(wallet.balance, homeEquivalentFor(wallet))
+  } ?: pairedAmount(Money.zero(destinationCurrency), null)
+
+  val homeWalletAmount = homeWallet?.let { wallet ->
+    pairedAmount(wallet.balance, homeEquivalentFor(wallet))
+  } ?: pairedAmount(Money.zero(homeCurrency), null)
 
   Box(
     modifier = modifier
       .fillMaxWidth()
       .testTag("stacked_cards_hero")
   ) {
-    // Back / Layered Card: Reference wallet account (Warm Harvest Gold)
+    // Back / Layered Card: Home Reserve Account (Warm Harvest Gold)
     val reserveInteraction = remember { MutableInteractionSource() }
     Surface(
       shape = PlutoShapes.extraLarge,
@@ -188,23 +203,27 @@ fun StackedCardsHero(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "REFERENCE WALLET · ${homeCurrency.code}",
+            text = "HOME RESERVE · ${homeCurrency.code}",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onTertiaryContainer
           )
         }
 
-        Text(
-          text = homeWalletBalance,
-          style = MaterialTheme.typography.labelLarge.merge(PlutoNumericStyle),
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onTertiaryContainer
+        DualCurrencyAmountView(
+          primaryAmount = homeWalletAmount.primary,
+          secondaryAmount = homeWalletAmount.secondary,
+          primaryStyle = MaterialTheme.typography.labelLarge,
+          primaryColor = MaterialTheme.colorScheme.onTertiaryContainer,
+          primaryFontWeight = FontWeight.Bold,
+          secondaryStyle = MaterialTheme.typography.labelSmall,
+          secondaryColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+          horizontalAlignment = Alignment.End
         )
       }
     }
 
-    // Front Card: Primary wallet (Forest Green in light, Deep Emerald in dark)
+    // Front Card: Active Travel Wallet (Forest Green in light, Deep Emerald in dark)
     val heroColors = PlutoThemeDefaults.extendedColors
     Surface(
       shape = PlutoShapes.extraLarge,
@@ -257,7 +276,7 @@ fun StackedCardsHero(
             }
             Spacer(modifier = Modifier.width(PlutoSpacing.sm))
             Text(
-              text = "PRIMARY WALLET",
+              text = "ACTIVE LOCAL WALLET",
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
               letterSpacing = 0.8.sp,
@@ -270,7 +289,7 @@ fun StackedCardsHero(
             color = heroColors.onHeroContainer.copy(alpha = 0.16f)
           ) {
             Text(
-              text = primaryWallet?.currency?.code ?: destinationCurrency.code,
+              text = travelWallet?.currency?.code ?: destinationCurrency.code,
               style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
               fontWeight = FontWeight.Bold,
               color = heroColors.onHeroContainer,
@@ -279,29 +298,39 @@ fun StackedCardsHero(
           }
         }
 
-        // Prominent available balance + portfolio equivalent
+        // Prominent Local Balance + Portfolio Equivalent
         Column {
-          val useLargeFont = useLargeFontLayout()
           Text(
-            text = "Available balance",
+            text = "Available Balance",
             style = MaterialTheme.typography.labelSmall,
             color = heroColors.onHeroContainer.copy(alpha = 0.80f)
           )
           Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
           Text(
-            text = primaryWalletBalance,
+            text = travelWalletAmount.primary,
             style = MaterialTheme.typography.displaySmall.merge(PlutoNumericStyle),
             fontWeight = FontWeight.Bold,
             color = heroColors.onHeroContainer,
-            maxLines = if (useLargeFont) 2 else 1,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("hero_travel_balance_amount")
           )
+          travelWalletAmount.secondary?.let { secondary ->
+            Text(
+              text = secondary,
+              style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
+              color = heroColors.onHeroContainer.copy(alpha = 0.85f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
           Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
+          val portfolioAmount = portfolioValuation?.let {
+            dualAmount(it.totalValuedDestAmount, it.totalValuedHomeAmount)
+          }
           Text(
-            text = portfolioValuation?.let { valuation ->
-              "Total across wallets: ${valuation.totalValuedHomeAmount.format()} in ${homeCurrency.code}"
-            } ?: "Primary currency: ${destinationCurrency.name}",
+            text = portfolioAmount?.let { "Total Portfolio: ${it.compactLabel()}" }
+              ?: "Local Currency: ${destinationCurrency.name}",
             style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
             color = heroColors.onHeroContainer.copy(alpha = 0.85f),
             maxLines = 2,
@@ -334,12 +363,13 @@ fun StackedCardsHero(
                 }
               }
               else -> {
+                val isManualRate = fxStatus.source?.startsWith("manual") == true
                 val formattedRate = fxStatus.rate?.setScale(4, RoundingMode.HALF_EVEN)?.stripTrailingZeros()?.toPlainString()
                 val updatedAt = fxStatus.timestampMillis?.let { timeFormat.format(Date(it)) }
                 buildString {
-                  append("FX live")
+                  if (isManualRate) append("Custom FX") else append("FX live")
                   if (formattedRate != null) append(" · 1 ${homeCurrency.code} = $formattedRate ${destinationCurrency.code}")
-                  if (updatedAt != null) append(" · $updatedAt")
+                  if (updatedAt != null && !isManualRate) append(" · $updatedAt")
                 }
               }
             }
@@ -392,9 +422,9 @@ fun StackedCardsHero(
             )
             Text(
               text = if (wallets.isNotEmpty()) {
-                "${wallets.size} ${if (wallets.size == 1) "wallet" else "wallets"}"
+                "${wallets.size} Active ${if (wallets.size == 1) "Wallet" else "Wallets"}"
               } else {
-                "1 primary wallet"
+                "1 Primary Wallet"
               },
               style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
               fontWeight = FontWeight.SemiBold,
@@ -457,32 +487,6 @@ fun StackedCardsHero(
 }
 
 /**
- * Compatibility overload for callers that still pass a dashboard summary.
- * The hero renders only wallet and FX data, so the summary is intentionally ignored.
- */
-@Composable
-fun StackedCardsHero(
-  @Suppress("UNUSED_PARAMETER") summary: DashboardSummary,
-  portfolioValuation: PortfolioValuationSummary?,
-  userSettings: UserSettings,
-  wallets: List<CurrencyWallet> = emptyList(),
-  fxStatus: DashboardFxStatus? = null,
-  onNavigateToWallets: () -> Unit = {},
-  onClockClick: () -> Unit = {},
-  modifier: Modifier = Modifier
-) {
-  StackedCardsHero(
-    portfolioValuation = portfolioValuation,
-    userSettings = userSettings,
-    wallets = wallets,
-    fxStatus = fxStatus,
-    onNavigateToWallets = onNavigateToWallets,
-    onClockClick = onClockClick,
-    modifier = modifier
-  )
-}
-
-/**
  * Fixed 4-action pill row directly below the Stacked Dual Wallet hero.
  * Non-redundant actions: + Expense, Convert, Transfer, + Income.
  */
@@ -535,9 +539,9 @@ fun FixedActionDock(
       icon = Icons.Rounded.ArrowDownward,
       label = "Income",
       onClick = onAddIncome,
-      containerColor = MaterialTheme.colorScheme.secondaryContainer,
-      contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-      border = null,
+      containerColor = MaterialTheme.colorScheme.surface,
+      contentColor = MaterialTheme.colorScheme.onSurface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       testTag = "quick_action_income",
       modifier = Modifier.weight(1f)
     )
@@ -620,6 +624,7 @@ fun PortfolioOverviewModuleCard(
     modifier = modifier.fillMaxWidth(),
     onClick = onNavigateToWallets,
     shape = PlutoShapes.extraLarge,
+    borderColor = MaterialTheme.colorScheme.outline,
     testTag = "module_card_stacked_wallets"
   ) {
     Column(
@@ -630,28 +635,38 @@ fun PortfolioOverviewModuleCard(
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Icon(
-          imageVector = Icons.Rounded.Wallet,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f)
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Wallet,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(18.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "WALLET PORTFOLIO BREAKDOWN",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        Spacer(modifier = Modifier.width(PlutoSpacing.sm))
         Text(
-          text = "Portfolio breakdown",
-          style = MaterialTheme.typography.labelSmall,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.primary,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis
+          text = "${wallets.size} accounts",
+          style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+          color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
 
-      // The hero already shows the primary and reference wallet balances, so this
-      // module only shows composition and valuation details.
-      val heroFxChipVisible = userSettings.homeCurrency != userSettings.destinationCurrency && fxStatus != null
       if (portfolioValuation != null && portfolioValuation.walletValuations.isNotEmpty()) {
         portfolioValuation.walletValuations.take(3).forEach { valuation ->
           Row(
@@ -666,16 +681,31 @@ fun PortfolioOverviewModuleCard(
               color = MaterialTheme.colorScheme.onSurface
             )
             Column(horizontalAlignment = Alignment.End) {
+              val balancePair = if (valuation is WalletValuation.Valued) {
+                pairedAmount(valuation.wallet.balance, valuation.homeValue)
+              } else {
+                pairedAmount(valuation.wallet.balance, null)
+              }
+              Text(
+                text = balancePair.primary,
+                style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
               if (valuation is WalletValuation.Valued) {
+                val secondaryLine = listOfNotNull(
+                  balancePair.secondary,
+                  "${valuation.compositionPercentage.toPlainString()}%"
+                ).joinToString(" · ")
                 Text(
-                  text = "≈ ${valuation.homeValue.format()} · ${valuation.compositionPercentage.toPlainString()}%",
-                  style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+                  text = secondaryLine,
+                  style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
               } else if (valuation is WalletValuation.Unavailable) {
                 Text(
                   text = "Rate unavailable",
-                  style = MaterialTheme.typography.bodySmall,
+                  style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.tertiary
                 )
               }
@@ -688,7 +718,7 @@ fun PortfolioOverviewModuleCard(
         val hasUnavailableValuation = fxStatus?.isUnavailable == true ||
           portfolioValuation.walletValuations.any { it is WalletValuation.Unavailable }
 
-        if (!heroFxChipVisible && (hasUnavailableValuation || hasStaleValuation)) {
+        if (hasUnavailableValuation || hasStaleValuation) {
           Text(
             text = if (hasUnavailableValuation) {
               "Some wallet conversions are awaiting a live FX rate."
@@ -724,7 +754,6 @@ fun DailySafeToSpendModuleCard(
   modifier: Modifier = Modifier
 ) {
   val homeCurrency = userSettings.homeCurrency
-  val destCurrency = userSettings.destinationCurrency
   val dailyCap = userSettings.dailySpendingCap
   val progress = (summary.dailyCapProgress ?: 0f).coerceIn(0f, 1f)
 
@@ -764,39 +793,11 @@ fun DailySafeToSpendModuleCard(
   }
 
   val hasBudgetBase = dailyCap != null || summary.todayIncomeHome.amount > BigDecimal.ZERO
-  val isRemainingNegative = summary.safeToSpendTodayHome.amount < BigDecimal.ZERO
-  val primaryAmountFormatted = if (summary.safeToSpendTodayDest != null) {
-    if (isRemainingNegative) {
-      "-${Money.of(summary.safeToSpendTodayDest.amount.abs(), destCurrency).formatWithCode()}"
-    } else {
-      summary.safeToSpendTodayDest.formatWithCode()
-    }
-  } else if (hasBudgetBase) {
-    summary.safeToSpendTodayHome.formatWithCode()
+  val safeToSpendAmount = if (hasBudgetBase) {
+    dualAmount(summary.safeToSpendTodayDest, summary.safeToSpendTodayHome)
   } else {
-    (summary.todayDestSpending ?: summary.todayHomeSpending).formatWithCode()
+    dualAmount(summary.todayDestSpending, summary.todayHomeSpending)
   }
-  val secondaryAmountFormatted = if (hasBudgetBase) {
-    summary.safeToSpendTodayHome.formatWithCode()
-  } else {
-    summary.todayHomeSpending.formatWithCode()
-  }
-  // Avoid showing the same amount twice; without a budget base the value is simply today's spend.
-  val amountLabel = if (hasBudgetBase) "DAILY SAFE-TO-SPEND" else "Spent today"
-  val primaryAmountValue = if (summary.safeToSpendTodayDest != null) {
-    summary.safeToSpendTodayDest.amount.abs()
-  } else if (hasBudgetBase) {
-    summary.safeToSpendTodayHome.amount
-  } else {
-    (summary.todayDestSpending ?: summary.todayHomeSpending).amount
-  }
-  val secondaryAmountValue = if (hasBudgetBase) {
-    summary.safeToSpendTodayHome.amount
-  } else {
-    summary.todayHomeSpending.amount
-  }
-  val showSecondaryAmount = secondaryAmountFormatted != primaryAmountFormatted &&
-    secondaryAmountValue.compareTo(primaryAmountValue) != 0
 
   val prefersReducedMotion = rememberPrefersReducedMotion()
   val animatedProgress by animateFloatAsState(
@@ -811,6 +812,7 @@ fun DailySafeToSpendModuleCard(
   PlutoCard(
     modifier = modifier.fillMaxWidth(),
     shape = PlutoShapes.extraLarge,
+    borderColor = MaterialTheme.colorScheme.outline,
     testTag = "module_card_daily_safe_to_spend"
   ) {
     Column(
@@ -825,8 +827,9 @@ fun DailySafeToSpendModuleCard(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Surface(
-          shape = PlutoShapes.medium,
-          color = statusContainerColor
+          shape = PlutoShapes.small,
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
           Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -925,22 +928,22 @@ fun DailySafeToSpendModuleCard(
 
       Column {
         Text(
-          text = amountLabel,
+          text = "DAILY SAFE-TO-SPEND",
           style = MaterialTheme.typography.labelSmall,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = primaryAmountFormatted,
+          text = safeToSpendAmount.primary,
           style = MaterialTheme.typography.headlineMedium.merge(PlutoNumericStyle),
           fontWeight = FontWeight.Bold,
           color = if (isExceeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.testTag("gauge_primary_amount")
         )
-        if (showSecondaryAmount) {
+        safeToSpendAmount.secondary?.let { secondary ->
           Text(
-            text = secondaryAmountFormatted,
+            text = "$secondary in ${homeCurrency.code}",
             style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
@@ -966,24 +969,25 @@ fun DailySafeToSpendModuleCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(4.dp)
       ) {
-        val capText = summary.dailySpendingCapDest?.formatWithCode()
-          ?: dailyCap?.let { Money.of(it, homeCurrency).formatWithCode() }
-          ?: "—"
+        val capMoney = dailyCap?.let { Money.of(it, homeCurrency) }
+        val capAmount = when {
+          summary.dailySpendingCapDest != null && capMoney != null ->
+            dualAmount(summary.dailySpendingCapDest, capMoney)
+          capMoney != null -> dualAmount(null, capMoney)
+          else -> null
+        }
         Text(
-          text = "Daily Cap: $capText",
+          text = "Daily Cap: ${capAmount?.compactLabel() ?: "—"}",
           style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (hasBudgetBase) {
-          val todayAmount = summary.todayDestSpending ?: summary.todayHomeSpending
-          val spentDestText = todayAmount.formatWithCode()
-          Text(
-            text = "Spent today: $spentDestText",
-            style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-            fontWeight = FontWeight.SemiBold,
-            color = if (isExceeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-          )
-        }
+        val spentToday = dualAmount(summary.todayDestSpending, summary.todayHomeSpending)
+        Text(
+          text = "Spent today: ${spentToday.compactLabel()}",
+          style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+          fontWeight = FontWeight.SemiBold,
+          color = if (isExceeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+        )
       }
 
       if (summary.unvaluedTodayIncomeCurrencies.isNotEmpty()) {
@@ -1012,19 +1016,20 @@ fun DailySafeToSpendModuleCard(
 }
 
 /**
- * Compact borderless Cycle / Semester Runway module card.
+ * Compact borderless Budget Cycle Runway module card.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CycleRunwayModuleCard(
-  runwaySummary: TermRunwaySummary?,
+  runwaySummary: CycleRunwaySummary?,
   userSettings: UserSettings,
-  onEditTermClick: () -> Unit,
+  onEditCycleClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   PlutoCard(
     modifier = modifier.fillMaxWidth(),
     shape = PlutoShapes.extraLarge,
+    borderColor = MaterialTheme.colorScheme.outline,
     testTag = "module_card_cycle_runway"
   ) {
     if (runwaySummary == null) {
@@ -1037,7 +1042,7 @@ fun CycleRunwayModuleCard(
       ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
           Icon(
-            imageVector = Icons.Rounded.School,
+            imageVector = Icons.Rounded.DateRange,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(20.dp)
@@ -1045,26 +1050,26 @@ fun CycleRunwayModuleCard(
           Spacer(modifier = Modifier.width(10.dp))
           Column {
             Text(
-              text = "Semester & Cycle Runway",
+              text = "Budget Cycle Runway",
               style = MaterialTheme.typography.titleSmall,
               fontWeight = FontWeight.Bold
             )
             Text(
-              text = "Set allowance and fixed tuition to calculate daily pace",
+              text = "Set a cycle budget and fixed costs to track daily pace",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
         }
         IconButton(
-          onClick = onEditTermClick,
+          onClick = onEditCycleClick,
           modifier = Modifier
             .minimumInteractiveComponentSize()
             .testTag("runway_edit_button")
         ) {
           Icon(
             imageVector = Icons.Rounded.Edit,
-            contentDescription = "Edit Term Settings",
+            contentDescription = "Edit Cycle Settings",
             tint = MaterialTheme.colorScheme.primary
           )
         }
@@ -1108,7 +1113,7 @@ fun CycleRunwayModuleCard(
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
-                imageVector = Icons.Rounded.School,
+                imageVector = Icons.Rounded.DateRange,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(18.dp)
@@ -1118,7 +1123,7 @@ fun CycleRunwayModuleCard(
           Spacer(modifier = Modifier.width(10.dp))
           Column {
             Text(
-              text = runwaySummary.termName.uppercase(),
+              text = runwaySummary.cycleName.uppercase(),
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary,
@@ -1148,14 +1153,14 @@ fun CycleRunwayModuleCard(
             )
           }
           IconButton(
-            onClick = onEditTermClick,
+            onClick = onEditCycleClick,
             modifier = Modifier
               .minimumInteractiveComponentSize()
               .testTag("runway_edit_button")
           ) {
             Icon(
               imageVector = Icons.Rounded.Edit,
-              contentDescription = "Edit Term Settings",
+              contentDescription = "Edit Cycle Settings",
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(18.dp)
             )
@@ -1163,47 +1168,53 @@ fun CycleRunwayModuleCard(
         }
       }
 
-      val useLargeFont = useLargeFontLayout()
-      Column(
+      Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (useLargeFont) PlutoSpacing.sm else 0.dp)
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            val primaryDaily = runwaySummary.dailyRunwaySafeToSpendDest ?: runwaySummary.dailyRunwaySafeToSpendHome
-            val hasDestDaily = runwaySummary.dailyRunwaySafeToSpendDest != null
+        Column(modifier = Modifier.weight(1f)) {
+          val dailyRunway = dualAmount(
+            runwaySummary.dailyRunwaySafeToSpendDest,
+            runwaySummary.dailyRunwaySafeToSpendHome
+          )
+          Text(
+            text = "${dailyRunway.primary} / day",
+            style = MaterialTheme.typography.headlineSmall.merge(PlutoNumericStyle),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("runway_safe_to_spend_value")
+          )
+          dailyRunway.secondary?.let { secondary ->
             Text(
-              text = "Cycle pace/day: ${primaryDaily.formatWithCode()}",
-              style = MaterialTheme.typography.headlineSmall.merge(PlutoNumericStyle),
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = if (useLargeFont) 2 else 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.testTag("runway_safe_to_spend_value")
+              text = "$secondary / day in ${homeCurrency.code}",
+              style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
+              color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (hasDestDaily) {
-              Text(
-                text = "Cycle pace/day: ${runwaySummary.dailyRunwaySafeToSpendHome.formatWithCode()}",
-                style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-              )
-            }
-          }
-          if (!useLargeFont) {
-            RunwayDaysRemainingBadge(daysRemaining = runwaySummary.daysRemaining)
           }
         }
-        if (useLargeFont) {
-          RunwayDaysRemainingBadge(
-            daysRemaining = runwaySummary.daysRemaining,
-            modifier = Modifier.align(Alignment.End)
-          )
+
+        Surface(
+          shape = PlutoShapes.large,
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          modifier = Modifier.testTag("runway_days_remaining")
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Text(
+              text = "${runwaySummary.daysRemaining}",
+              style = MaterialTheme.typography.titleMedium.merge(PlutoNumericStyle),
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+              text = "days left",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
         }
       }
 
@@ -1218,14 +1229,17 @@ fun CycleRunwayModuleCard(
         strokeCap = StrokeCap.Round
       )
 
-      val remainingMoney = runwaySummary.remainingDiscretionaryDest ?: runwaySummary.remainingDiscretionaryHome
+      val remainingRunway = dualAmount(
+        runwaySummary.remainingDiscretionaryDest,
+        runwaySummary.remainingDiscretionaryHome
+      )
       FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(4.dp)
       ) {
         Text(
-          text = "Discretionary: ${remainingMoney.formatWithCode()} left",
+          text = "Discretionary: ${remainingRunway.compactLabel()} left",
           style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1235,35 +1249,6 @@ fun CycleRunwayModuleCard(
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
-    }
-  }
-}
-
-@Composable
-private fun RunwayDaysRemainingBadge(
-  daysRemaining: Int,
-  modifier: Modifier = Modifier
-) {
-  Surface(
-    shape = PlutoShapes.large,
-    color = MaterialTheme.colorScheme.surfaceVariant,
-    modifier = modifier.testTag("runway_days_remaining")
-  ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-      horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-      Text(
-        text = "$daysRemaining",
-        style = MaterialTheme.typography.titleMedium.merge(PlutoNumericStyle),
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary
-      )
-      Text(
-        text = "days left",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
     }
   }
 }
@@ -1292,6 +1277,7 @@ fun CategoryBudgetsModuleCard(
     PlutoCard(
       modifier = modifier.fillMaxWidth(),
       shape = PlutoShapes.extraLarge,
+      borderColor = MaterialTheme.colorScheme.outline,
       testTag = "module_card_category_budgets"
     ) {
       Row(
@@ -1306,7 +1292,8 @@ fun CategoryBudgetsModuleCard(
             text = "CATEGORY BUDGETS",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
           )
           Spacer(modifier = Modifier.height(PlutoSpacing.xs))
           Text(
@@ -1328,34 +1315,35 @@ fun CategoryBudgetsModuleCard(
 
 /**
  * Customize Home Modal Bottom Sheet:
- * - Persona Preset Chips (Student, Expat, Short-cycle) + Custom badge + Reset to Preset.
+ * - Layout Preset Chips (Monthly, Horizon, Daily) + Custom badge + Reset to Preset.
  * - Toggle visibility & reorder (Move Up / Move Down) for all 7 Home modules.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeCustomizeSheet(
-  currentPersona: UserPersona,
+  currentPreset: DashboardPreset,
   currentModules: List<HomeModuleConfig>,
   onUpdateModules: (List<HomeModuleConfig>) -> Unit,
-  onApplyPersonaPreset: (UserPersona) -> Unit,
+  onApplyDashboardPreset: (DashboardPreset) -> Unit,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val normalizedModules = remember(currentModules, currentPersona) {
-    HomeLayoutPresets.normalize(currentModules, currentPersona)
+  val normalizedModules = remember(currentModules, currentPreset) {
+    HomeLayoutPresets.normalize(currentModules, currentPreset)
   }
-  val isCustom = remember(normalizedModules, currentPersona) {
-    HomeLayoutPresets.isCustomLayout(normalizedModules, currentPersona)
+  val isCustom = remember(normalizedModules, currentPreset) {
+    HomeLayoutPresets.isCustomLayout(normalizedModules, currentPreset)
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    dragHandle = { BottomSheetDefaults.DragHandle() },
-    containerColor = MaterialTheme.colorScheme.surface,
-    modifier = modifier.testTag("home_customize_sheet")
-  ) {
+  PlutoSwissHomeTheme {
+    ModalBottomSheet(
+      onDismissRequest = onDismiss,
+      sheetState = sheetState,
+      dragHandle = { BottomSheetDefaults.DragHandle() },
+      containerColor = MaterialTheme.colorScheme.surface,
+      modifier = modifier.testTag("home_customize_sheet")
+    ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -1380,7 +1368,7 @@ fun HomeCustomizeSheet(
             modifier = Modifier.plutoHeading()
           )
           Text(
-            text = "Pick a persona preset or toggle and reorder modules.",
+            text = "Pick a layout preset or toggle and reorder modules.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -1398,7 +1386,7 @@ fun HomeCustomizeSheet(
         }
       }
 
-      // Persona Presets + Custom Badge + Reset
+      // Layout Presets + Custom Badge + Reset
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -1407,7 +1395,7 @@ fun HomeCustomizeSheet(
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-              text = "PERSONA PRESETS",
+              text = "LAYOUT PRESETS",
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary
@@ -1433,7 +1421,7 @@ fun HomeCustomizeSheet(
           if (isCustom) {
             PlutoButton(
               text = "Reset to Preset",
-              onClick = { onApplyPersonaPreset(currentPersona) },
+              onClick = { onApplyDashboardPreset(currentPreset) },
               variant = PlutoButtonVariant.GHOST,
               testTag = "reset_home_preset_button"
             )
@@ -1446,14 +1434,14 @@ fun HomeCustomizeSheet(
           verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
           listOf(
-            UserPersona.INTERNATIONAL_STUDENT to "Student",
-            UserPersona.EXPAT to "Expat",
-            UserPersona.TOURIST to "Short-cycle"
-          ).forEach { (persona, shortLabel) ->
-            val selected = currentPersona == persona
+            DashboardPreset.MONTHLY to "Monthly",
+            DashboardPreset.CUSTOM_HORIZON to "Horizon",
+            DashboardPreset.DAILY_TRACKER to "Daily"
+          ).forEach { (preset, shortLabel) ->
+            val selected = currentPreset == preset
             FilterChip(
               selected = selected,
-              onClick = { onApplyPersonaPreset(persona) },
+              onClick = { onApplyDashboardPreset(preset) },
               label = {
                 Text(
                   text = shortLabel,
@@ -1461,13 +1449,23 @@ fun HomeCustomizeSheet(
                 )
               },
               colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = MaterialTheme.colorScheme.surface,
+                labelColor = MaterialTheme.colorScheme.onSurface
+              ),
+              border = FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = selected,
+                borderColor = MaterialTheme.colorScheme.outline,
+                selectedBorderColor = MaterialTheme.colorScheme.primary,
+                borderWidth = 1.dp,
+                selectedBorderWidth = 1.dp
               ),
               modifier = Modifier
                 .heightIn(min = 48.dp)
                 .minimumInteractiveComponentSize()
-                .testTag("preset_chip_${persona.name.lowercase()}")
+                .testTag("preset_chip_${preset.name.lowercase()}")
             )
           }
         }
@@ -1488,11 +1486,11 @@ fun HomeCustomizeSheet(
         Surface(
           shape = PlutoShapes.large,
           color = if (module.isEnabled) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
           } else {
             MaterialTheme.colorScheme.surface
           },
-          border = if (!module.isEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier
             .fillMaxWidth()
             .testTag("home_module_row_${module.id.name.lowercase()}")
@@ -1506,10 +1504,11 @@ fun HomeCustomizeSheet(
             Surface(
               shape = CircleShape,
               color = if (module.isEnabled) {
-                MaterialTheme.colorScheme.primaryContainer
+                MaterialTheme.colorScheme.primary
               } else {
                 MaterialTheme.colorScheme.surfaceVariant
               },
+              border = if (!module.isEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
               modifier = Modifier.size(36.dp)
             ) {
               Box(contentAlignment = Alignment.Center) {
@@ -1517,7 +1516,7 @@ fun HomeCustomizeSheet(
                   imageVector = meta.icon,
                   contentDescription = null,
                   tint = if (module.isEnabled) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                    MaterialTheme.colorScheme.onPrimary
                   } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                   },
@@ -1601,6 +1600,7 @@ fun HomeCustomizeSheet(
       }
     }
   }
+  }
 }
 
 private data class HomeModuleMeta(
@@ -1621,9 +1621,9 @@ private fun moduleMetadata(id: HomeModuleId): HomeModuleMeta = when (id) {
     icon = Icons.Rounded.Speed
   )
   HomeModuleId.CYCLE_RUNWAY -> HomeModuleMeta(
-    title = "Cycle & Term Runway",
+    title = "Cycle Runway",
     subtitle = "Days left & daily discretionary pace",
-    icon = Icons.Rounded.School
+    icon = Icons.Rounded.DateRange
   )
   HomeModuleId.CASH_FLOW_SUMMARY -> HomeModuleMeta(
     title = "Cash Flow Summary",

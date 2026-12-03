@@ -40,11 +40,64 @@ private val DarkExtendedColors = PlutoExtendedColors(
   heroDayIconTint = WarmAmberTertiary
 )
 
+@Immutable
+data class SwissHomeColors(
+  val isDark: Boolean,
+  val canvas: Color,
+  val surface: Color,
+  val surfaceElevated: Color,
+  val ink: Color,
+  val onInk: Color,
+  val inkMuted: Color,
+  val hairline: Color,
+  val hairlineStrong: Color,
+  val ringTrack: Color,
+  val signalSafe: Color,
+  val signalCaution: Color,
+  val signalDeficit: Color
+)
+
+private val LightSwissHomeColors = SwissHomeColors(
+  isDark = false,
+  canvas = SwissCanvasLight,
+  surface = SwissSurfaceLight,
+  surfaceElevated = SwissSurfaceElevatedLight,
+  ink = SwissInkLight,
+  onInk = SwissOnInkLight,
+  inkMuted = SwissInkMutedLight,
+  hairline = SwissHairlineLight,
+  hairlineStrong = SwissHairlineStrongLight,
+  ringTrack = SwissRingTrackLight,
+  signalSafe = SwissSignalSafeLight,
+  signalCaution = SwissSignalCautionLight,
+  signalDeficit = SwissSignalDeficitLight
+)
+
+private val DarkSwissHomeColors = SwissHomeColors(
+  isDark = true,
+  canvas = SwissCanvasDark,
+  surface = SwissSurfaceDark,
+  surfaceElevated = SwissSurfaceElevatedDark,
+  ink = SwissInkDark,
+  onInk = SwissOnInkDark,
+  inkMuted = SwissInkMutedDark,
+  hairline = SwissHairlineDark,
+  hairlineStrong = SwissHairlineStrongDark,
+  ringTrack = SwissRingTrackDark,
+  signalSafe = SwissSignalSafeDark,
+  signalCaution = SwissSignalCautionDark,
+  signalDeficit = SwissSignalDeficitDark
+)
+
 val LocalPlutoExtendedColors = staticCompositionLocalOf { LightExtendedColors }
+val LocalSwissHomeColors = staticCompositionLocalOf { LightSwissHomeColors }
 
 object PlutoThemeDefaults {
   val extendedColors: PlutoExtendedColors
     @Composable get() = LocalPlutoExtendedColors.current
+
+  val swissHomeColors: SwissHomeColors
+    @Composable get() = LocalSwissHomeColors.current
 }
 
 val EditorialDarkColorScheme = darkColorScheme(
@@ -111,6 +164,70 @@ val EditorialLightColorScheme = lightColorScheme(
   outlineVariant = SageOutlineSubtle
 )
 
+val SwissDarkColorScheme = darkColorScheme(
+  primary = SwissInkDark,
+  onPrimary = SwissOnInkDark,
+  primaryContainer = SwissSurfaceElevatedDark,
+  onPrimaryContainer = SwissInkDark,
+  secondary = SwissSignalSafeDark,
+  onSecondary = SwissOnInkDark,
+  secondaryContainer = SwissSurfaceElevatedDark,
+  onSecondaryContainer = SwissInkDark,
+  tertiary = SwissSignalCautionDark,
+  onTertiary = SwissOnInkDark,
+  tertiaryContainer = SwissSurfaceElevatedDark,
+  onTertiaryContainer = SwissInkDark,
+  error = SwissSignalDeficitDark,
+  onError = SwissOnInkDark,
+  errorContainer = SwissSurfaceElevatedDark,
+  onErrorContainer = SwissSignalDeficitDark,
+  background = SwissCanvasDark,
+  onBackground = SwissInkDark,
+  surface = SwissSurfaceDark,
+  onSurface = SwissInkDark,
+  surfaceVariant = SwissSurfaceElevatedDark,
+  onSurfaceVariant = SwissInkMutedDark,
+  surfaceContainerLowest = SwissCanvasDark,
+  surfaceContainerLow = SwissSurfaceDark,
+  surfaceContainer = SwissSurfaceDark,
+  surfaceContainerHigh = SwissSurfaceElevatedDark,
+  surfaceContainerHighest = SwissSurfaceElevatedDark,
+  outline = SwissHairlineDark,
+  outlineVariant = SwissHairlineDark
+)
+
+val SwissLightColorScheme = lightColorScheme(
+  primary = SwissInkLight,
+  onPrimary = SwissOnInkLight,
+  primaryContainer = SwissSurfaceElevatedLight,
+  onPrimaryContainer = SwissInkLight,
+  secondary = SwissSignalSafeLight,
+  onSecondary = SwissOnInkLight,
+  secondaryContainer = SwissSurfaceElevatedLight,
+  onSecondaryContainer = SwissInkLight,
+  tertiary = SwissSignalCautionLight,
+  onTertiary = SwissOnInkLight,
+  tertiaryContainer = SwissSurfaceElevatedLight,
+  onTertiaryContainer = SwissInkLight,
+  error = SwissSignalDeficitLight,
+  onError = SwissOnInkLight,
+  errorContainer = SwissSurfaceElevatedLight,
+  onErrorContainer = SwissSignalDeficitLight,
+  background = SwissCanvasLight,
+  onBackground = SwissInkLight,
+  surface = SwissSurfaceLight,
+  onSurface = SwissInkLight,
+  surfaceVariant = SwissSurfaceElevatedLight,
+  onSurfaceVariant = SwissInkMutedLight,
+  surfaceContainerLowest = SwissSurfaceLight,
+  surfaceContainerLow = SwissCanvasLight,
+  surfaceContainer = SwissSurfaceLight,
+  surfaceContainerHigh = SwissSurfaceElevatedLight,
+  surfaceContainerHighest = SwissSurfaceElevatedLight,
+  outline = SwissHairlineLight,
+  outlineVariant = SwissHairlineLight
+)
+
 @Composable
 fun PlutoTheme(
   themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -128,13 +245,17 @@ fun PlutoTheme(
       val context = LocalContext.current
       if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
-    isDark -> EditorialDarkColorScheme
-    else -> EditorialLightColorScheme
+    isDark -> SwissDarkColorScheme
+    else -> SwissLightColorScheme
   }
 
   val extendedColors = if (isDark) DarkExtendedColors else LightExtendedColors
+  val swissHomeColors = if (isDark) DarkSwissHomeColors else LightSwissHomeColors
 
-  CompositionLocalProvider(LocalPlutoExtendedColors provides extendedColors) {
+  CompositionLocalProvider(
+    LocalPlutoExtendedColors provides extendedColors,
+    LocalSwissHomeColors provides swissHomeColors
+  ) {
     MaterialTheme(
       colorScheme = colorScheme,
       typography = Typography,
@@ -142,6 +263,54 @@ fun PlutoTheme(
       content = content
     )
   }
+}
+
+/**
+ * High-contrast monochrome Swiss Finance MaterialTheme overlay scoped to Home composables.
+ */
+@Composable
+fun PlutoSwissHomeTheme(
+  content: @Composable () -> Unit
+) {
+  val swiss = PlutoThemeDefaults.swissHomeColors
+  val baseScheme = MaterialTheme.colorScheme
+  val swissScheme = baseScheme.copy(
+    primary = swiss.ink,
+    onPrimary = swiss.onInk,
+    primaryContainer = swiss.surfaceElevated,
+    onPrimaryContainer = swiss.ink,
+    secondary = swiss.signalSafe,
+    onSecondary = swiss.onInk,
+    secondaryContainer = swiss.surfaceElevated,
+    onSecondaryContainer = swiss.ink,
+    tertiary = swiss.signalCaution,
+    onTertiary = swiss.onInk,
+    tertiaryContainer = swiss.surfaceElevated,
+    onTertiaryContainer = swiss.ink,
+    error = swiss.signalDeficit,
+    onError = swiss.onInk,
+    errorContainer = swiss.surfaceElevated,
+    onErrorContainer = swiss.signalDeficit,
+    background = swiss.canvas,
+    onBackground = swiss.ink,
+    surface = swiss.surface,
+    onSurface = swiss.ink,
+    surfaceVariant = swiss.surfaceElevated,
+    onSurfaceVariant = swiss.inkMuted,
+    surfaceContainerLowest = swiss.surface,
+    surfaceContainerLow = swiss.canvas,
+    surfaceContainer = swiss.surface,
+    surfaceContainerHigh = swiss.surfaceElevated,
+    surfaceContainerHighest = swiss.surfaceElevated,
+    outline = swiss.hairline,
+    outlineVariant = swiss.hairline
+  )
+  MaterialTheme(
+    colorScheme = swissScheme,
+    typography = MaterialTheme.typography,
+    shapes = MaterialTheme.shapes,
+    content = content
+  )
 }
 
 /**

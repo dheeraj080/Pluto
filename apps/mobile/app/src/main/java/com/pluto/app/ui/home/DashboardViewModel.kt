@@ -92,7 +92,7 @@ class DashboardViewModel(
       } else {
         val isStaleSource = resolved.source.endsWith("_stale")
         val ageMillis = (System.currentTimeMillis() - resolved.timestamp).coerceAtLeast(0L)
-        val isAged = ageMillis >= 24L * 3_600_000L
+        val isAged = !resolved.source.startsWith("manual") && ageMillis >= 24L * 3_600_000L
         DashboardFxStatus(
           homeCurrency = home,
           destinationCurrency = dest,
@@ -135,18 +135,6 @@ class DashboardViewModel(
         }
         .toMap()
 
-      val expenseHomeCurrencies = expenses
-        .map { it.homeCurrency }
-        .distinct()
-        .filter { it != settings.homeCurrency }
-      val homeCurrencyRates = expenseHomeCurrencies
-        .mapNotNull { homeCurrency ->
-          getConversionRate(homeCurrency, settings.homeCurrency)?.let { resolvedRate ->
-            homeCurrency to resolvedRate
-          }
-        }
-        .toMap()
-
       val summary = getDashboardSummaryUseCase(
         allExpenses = expenses,
         period = period,
@@ -158,11 +146,9 @@ class DashboardViewModel(
         walletTransactions = walletTx,
         destinationExchangeRate = rate,
         depositToHomeRates = depositToHomeRates,
-        homeCurrencyRates = homeCurrencyRates,
         categoryBudgets = settings.categoryMonthlyBudgets,
-        userPersona = settings.persona,
-        academicTermSettings = settings.academicTermSettings,
-        tripSettings = settings.tripSettings
+        dashboardPreset = settings.dashboardPreset,
+        customCycleSettings = settings.customCycleSettings
       )
 
       if (settings.warningNotificationsEnabled && summary.isWarningActive) {
@@ -225,13 +211,13 @@ class DashboardViewModel(
     }
   }
 
-  fun updatePersona(persona: com.pluto.app.domain.model.UserPersona) {
+  fun updateDashboardPreset(preset: com.pluto.app.domain.model.DashboardPreset) {
     viewModelScope.launch {
       val current = userSettingsRepository.getSettings()
       userSettingsRepository.updateSettings(
         current.copy(
-          persona = persona,
-          homeModules = com.pluto.app.domain.model.HomeLayoutPresets.forPersona(persona)
+          dashboardPreset = preset,
+          homeModules = com.pluto.app.domain.model.HomeLayoutPresets.forPreset(preset)
         )
       )
     }
@@ -243,9 +229,9 @@ class DashboardViewModel(
     }
   }
 
-  fun updateAcademicTermSettings(termSettings: com.pluto.app.domain.model.AcademicTermSettings) {
+  fun updateCustomCycleSettings(customCycleSettings: com.pluto.app.domain.model.CustomCycleSettings) {
     viewModelScope.launch {
-      userSettingsRepository.updateAcademicTermSettings(termSettings)
+      userSettingsRepository.updateCustomCycleSettings(customCycleSettings)
     }
   }
 

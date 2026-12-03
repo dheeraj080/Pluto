@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -53,6 +52,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import com.pluto.app.domain.model.Currency
 import com.pluto.app.ui.theme.PlutoMotion
 import com.pluto.app.ui.theme.PlutoNumericStyle
-import com.pluto.app.ui.theme.PlutoResponsive
 import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
 import com.pluto.app.ui.theme.plutoHeading
@@ -277,7 +277,7 @@ fun PlutoCard(
   onClick: (() -> Unit)? = null,
   containerColor: Color = MaterialTheme.colorScheme.surface,
   contentColor: Color = MaterialTheme.colorScheme.onSurface,
-  borderColor: Color? = null,
+  borderColor: Color? = MaterialTheme.colorScheme.outline,
   shape: Shape = PlutoShapes.large,
   elevation: androidx.compose.ui.unit.Dp = 0.dp,
   testTag: String = "pluto_card",
@@ -334,9 +334,9 @@ fun CurrencyBadge(
   Surface(
     modifier = modifier,
     shape = PlutoShapes.small,
-    color = MaterialTheme.colorScheme.primaryContainer,
-    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+    color = MaterialTheme.colorScheme.surfaceVariant,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
   ) {
     Row(
       modifier = Modifier.padding(
@@ -354,7 +354,8 @@ fun CurrencyBadge(
       }
       Text(
         text = currency.code,
-        style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+        style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)
+          .merge(PlutoNumericStyle),
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.5.sp
       )
@@ -376,7 +377,10 @@ fun CurrencyRow(
   PlutoCard(
     modifier = modifier
       .fillMaxWidth()
-      .padding(vertical = PlutoSpacing.xxs),
+      .padding(vertical = PlutoSpacing.xxs)
+      .semantics {
+        selected = isSelected
+      },
     onClick = onClick,
     containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
     else MaterialTheme.colorScheme.surface,
@@ -415,18 +419,22 @@ fun CurrencyRow(
       Spacer(modifier = Modifier.width(PlutoSpacing.md))
 
       Column(modifier = Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.sm)
+        ) {
           Text(
             text = currency.code,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
           )
-          Spacer(modifier = Modifier.width(PlutoSpacing.sm))
           Text(
             text = "(${currency.symbol})",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
           )
         }
         Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
@@ -434,12 +442,13 @@ fun CurrencyRow(
           text = currency.name,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis
         )
       }
 
       if (isSelected) {
+        Spacer(modifier = Modifier.width(PlutoSpacing.sm))
         Box(
           modifier = Modifier
             .size(22.dp)
@@ -489,20 +498,20 @@ fun EmptyState(
           .clip(PlutoShapes.extraLarge)
       )
     } else {
-      Box(
-        modifier = Modifier
-          .size(56.dp)
-          .clip(PlutoShapes.medium)
-          .background(MaterialTheme.colorScheme.surfaceVariant)
-          .padding(PlutoSpacing.sm),
-        contentAlignment = Alignment.Center
+      Surface(
+        shape = PlutoShapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.size(56.dp)
       ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(28.dp)
-        )
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(28.dp)
+          )
+        }
       }
     }
 
@@ -612,9 +621,9 @@ fun SectionHeader(
 }
 
 /**
- * Standard Dual Currency Amount component:
- * 1. Primary: amount in the currency actually spent
- * 2. Secondary: immutable home-currency snapshot recorded with the transaction
+ * Standard Dual Currency Amount component adhering to the rule:
+ * 1. Primary: Current Country (Destination Currency)
+ * 2. Secondary: Home Country (Home Currency)
  */
 @Composable
 fun DualCurrencyAmountView(
@@ -627,42 +636,32 @@ fun DualCurrencyAmountView(
   secondaryStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall,
   secondaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
   secondaryFontWeight: FontWeight = FontWeight.Medium,
-  horizontalAlignment: Alignment.Horizontal = Alignment.End,
-  maxWidthFraction: Float = PlutoResponsive.AmountColumnWidthFraction
+  horizontalAlignment: Alignment.Horizontal = Alignment.End
 ) {
-  // A Row measures non-weighted children first. Without a bound, long reference strings can
-  // claim the whole row and leave a weighted label column with ~0dp (character-by-character
-  // wrapping). Cap the amount column to a share of the row so the label always has room.
-  BoxWithConstraints(modifier = modifier) {
-    Column(
-      modifier = Modifier.widthIn(max = maxWidth * maxWidthFraction.coerceIn(0.1f, 1f)),
-      horizontalAlignment = horizontalAlignment
-    ) {
+  Column(
+    modifier = modifier.semantics(mergeDescendants = true) {},
+    horizontalAlignment = horizontalAlignment
+  ) {
+    Text(
+      text = primaryAmount,
+      style = primaryStyle.merge(PlutoNumericStyle),
+      fontWeight = primaryFontWeight,
+      color = primaryColor
+    )
+    if (!secondaryAmount.isNullOrBlank()) {
+      Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
       Text(
-        text = primaryAmount,
-        style = primaryStyle.merge(PlutoNumericStyle),
-        fontWeight = primaryFontWeight,
-        color = primaryColor,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
+        text = secondaryAmount,
+        style = secondaryStyle.merge(PlutoNumericStyle),
+        fontWeight = secondaryFontWeight,
+        color = secondaryColor
       )
-      if (!secondaryAmount.isNullOrBlank()) {
-        Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
-        Text(
-          text = secondaryAmount,
-          style = secondaryStyle.merge(PlutoNumericStyle),
-          fontWeight = secondaryFontWeight,
-          color = secondaryColor,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
     }
   }
 }
 
 /**
- * High-density metric tile for dashboard and insights overview cards.
+ * High-density Fintech Metric Tile (e.g. for Home and Insights overview cards)
  */
 @Composable
 fun PlutoMetricTile(
@@ -709,11 +708,11 @@ fun PlutoMetricTile(
             Spacer(modifier = Modifier.width(6.dp))
           }
           Text(
-            text = label,
+            text = label.uppercase(),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
           )
@@ -743,7 +742,7 @@ fun PlutoMetricTile(
         style = MaterialTheme.typography.titleLarge.merge(PlutoNumericStyle),
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
 
@@ -753,12 +752,43 @@ fun PlutoMetricTile(
           text = secondaryValue,
           style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis
         )
       }
     }
   }
+}
+
+/**
+ * Convenience overload that renders a dual-currency pair as the primary + secondary lines.
+ */
+@Composable
+fun PlutoMetricTile(
+  label: String,
+  value: DualAmountText,
+  modifier: Modifier = Modifier,
+  deltaText: String? = null,
+  isPositiveDelta: Boolean = true,
+  leadingIcon: ImageVector? = null,
+  iconTint: Color = MaterialTheme.colorScheme.primary,
+  shape: Shape = PlutoShapes.medium,
+  testTag: String = "pluto_metric_tile",
+  onClick: (() -> Unit)? = null
+) {
+  PlutoMetricTile(
+    label = label,
+    primaryValue = value.primary,
+    modifier = modifier,
+    secondaryValue = value.secondary,
+    deltaText = deltaText,
+    isPositiveDelta = isPositiveDelta,
+    leadingIcon = leadingIcon,
+    iconTint = iconTint,
+    shape = shape,
+    testTag = testTag,
+    onClick = onClick
+  )
 }
 
 /**

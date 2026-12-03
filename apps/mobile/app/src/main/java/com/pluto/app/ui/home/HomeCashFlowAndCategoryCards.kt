@@ -25,11 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pluto.app.domain.model.CategorySpendingSummary
@@ -37,15 +35,21 @@ import com.pluto.app.domain.model.DashboardSummary
 import com.pluto.app.ui.components.PlutoButton
 import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.components.PlutoCard
+import com.pluto.app.ui.components.dualAmount
+import com.pluto.app.ui.components.signedDualAmount
 import com.pluto.app.ui.theme.PlutoNumericStyle
 import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
-import com.pluto.app.ui.theme.useLargeFontLayout
 import java.math.BigDecimal
+
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.VerticalDivider
 
 /**
  * Cash Flow Summary Bar (+Income | -Expenses | =Net)
- * Dual-currency: primary total, secondary reference snapshot total.
+ * Dual-Currency: Primary current country, Secondary home country.
  */
 @Composable
 fun CashFlowSummaryBar(
@@ -54,44 +58,108 @@ fun CashFlowSummaryBar(
 ) {
   PlutoCard(
     modifier = modifier.fillMaxWidth(),
-    shape = PlutoShapes.extraLarge
+    shape = PlutoShapes.extraLarge,
+    borderColor = MaterialTheme.colorScheme.outline
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 18.dp, vertical = PlutoSpacing.lg)
     ) {
-      Text(
-        text = "Cash flow · This month",
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary
-      )
-      Spacer(modifier = Modifier.height(8.dp))
-
-      val useLargeFont = useLargeFontLayout()
-      if (useLargeFont) {
-        Column(
-          modifier = Modifier.fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(PlutoSpacing.md)
-        ) {
-          CashFlowMetrics(
-            summary = summary,
-            useLargeFont = true,
-            metricModifier = Modifier.fillMaxWidth()
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.sm),
+        verticalAlignment = Alignment.Top
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "INFLOW",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
           )
+          Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
+          val income = signedDualAmount(summary.totalIncomeDest, summary.totalIncomeHome, isPositive = true)
+          Text(
+            text = income.primary,
+            style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.secondary
+          )
+          income.secondary?.let { secondary ->
+            Text(
+              text = secondary,
+              style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
         }
-      } else {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.sm),
-          verticalAlignment = Alignment.Top
-        ) {
-          CashFlowMetrics(
-            summary = summary,
-            useLargeFont = false,
-            metricModifier = Modifier.weight(1f)
+
+        VerticalDivider(
+          color = MaterialTheme.colorScheme.outline,
+          modifier = Modifier.fillMaxHeight()
+        )
+
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "OUTFLOW",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
           )
+          Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
+          val expense = signedDualAmount(summary.totalDestSpending, summary.totalHomeSpending, isPositive = false)
+          Text(
+            text = expense.primary,
+            style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.error
+          )
+          expense.secondary?.let { secondary ->
+            Text(
+              text = secondary,
+              style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        }
+
+        VerticalDivider(
+          color = MaterialTheme.colorScheme.outline,
+          modifier = Modifier.fillMaxHeight()
+        )
+
+        Column(
+          modifier = Modifier.weight(1f),
+          horizontalAlignment = Alignment.End
+        ) {
+          Text(
+            text = "NET FLOW",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
+          val isNetPositive = summary.netCashFlowHome.amount >= BigDecimal.ZERO
+          val net = dualAmount(summary.netCashFlowDest, summary.netCashFlowHome).withLeadingPlus(isNetPositive)
+          Text(
+            text = net.primary,
+            style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+            fontWeight = FontWeight.Bold,
+            color = if (isNetPositive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+          )
+          net.secondary?.let { secondary ->
+            Text(
+              text = secondary,
+              style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
         }
       }
 
@@ -113,9 +181,7 @@ fun CashFlowSummaryBar(
           Text(
             text = "Excludes ${summary.unvaluedIncomeCurrencies.joinToString(", ") { it.code }} deposits (rate unavailable)",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colorScheme.onSurfaceVariant
           )
         }
       }
@@ -123,102 +189,8 @@ fun CashFlowSummaryBar(
   }
 }
 
-@Composable
-private fun CashFlowMetrics(
-  summary: DashboardSummary,
-  useLargeFont: Boolean,
-  metricModifier: Modifier
-) {
-  val hasIncomeDest = summary.totalIncomeDest != null
-  val incomePrimary = if (hasIncomeDest) {
-    "+${summary.totalIncomeDest!!.formatWithCode()}"
-  } else {
-    "+${summary.totalIncomeHome.formatWithCode()}"
-  }
-  val incomeSecondary = if (hasIncomeDest) {
-    "+${summary.totalIncomeHome.formatWithCode()}"
-  } else null
-  val expensePrimary = "-${(summary.totalDestSpending ?: summary.totalHomeSpending).formatWithCode()}"
-  val expenseSecondary = if (summary.totalDestSpending != null) {
-    "-${summary.totalHomeSpending.formatWithCode()}"
-  } else null
-  val isNetPositive = summary.netCashFlowHome.amount >= BigDecimal.ZERO
-  val signPrefix = if (isNetPositive) "+" else ""
-  val netPrimary = signPrefix + (summary.netCashFlowDest ?: summary.netCashFlowHome).formatWithCode()
-  val netSecondary = if (summary.netCashFlowDest != null) {
-    "${signPrefix}${summary.netCashFlowHome.formatWithCode()}"
-  } else null
-
-  CashFlowMetric(
-    label = "INCOME",
-    primary = incomePrimary,
-    secondary = incomeSecondary,
-    primaryColor = MaterialTheme.colorScheme.secondary,
-    useLargeFont = useLargeFont,
-    modifier = metricModifier
-  )
-  CashFlowMetric(
-    label = "EXPENSES",
-    primary = expensePrimary,
-    secondary = expenseSecondary,
-    primaryColor = MaterialTheme.colorScheme.error,
-    useLargeFont = useLargeFont,
-    modifier = metricModifier
-  )
-  CashFlowMetric(
-    label = "NET FLOW",
-    primary = netPrimary,
-    secondary = netSecondary,
-    primaryColor = if (isNetPositive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-    useLargeFont = useLargeFont,
-    alignEnd = !useLargeFont,
-    modifier = metricModifier
-  )
-}
-
-@Composable
-private fun CashFlowMetric(
-  label: String,
-  primary: String,
-  secondary: String?,
-  primaryColor: Color,
-  useLargeFont: Boolean,
-  alignEnd: Boolean = false,
-  modifier: Modifier = Modifier
-) {
-  Column(
-    modifier = modifier,
-    horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
-  ) {
-    Text(
-      text = label,
-      style = MaterialTheme.typography.labelSmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis
-    )
-    Text(
-      text = primary,
-      style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
-      fontWeight = FontWeight.Bold,
-      color = primaryColor,
-      maxLines = if (useLargeFont) 2 else 1,
-      overflow = TextOverflow.Ellipsis
-    )
-    secondary?.let {
-      Text(
-        text = it,
-        style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-      )
-    }
-  }
-}
-
 /**
- * Collapsible Category Budget Breakdown rendered as a borderless card.
+ * Collapsible Category Budget Breakdown rendered as a crisp hairline-bordered Swiss card.
  */
 @Composable
 fun CollapsibleCategoryBudgets(
@@ -230,7 +202,8 @@ fun CollapsibleCategoryBudgets(
 ) {
   PlutoCard(
     modifier = modifier.fillMaxWidth(),
-    shape = PlutoShapes.extraLarge
+    shape = PlutoShapes.extraLarge,
+    borderColor = MaterialTheme.colorScheme.outline
   ) {
     Column(modifier = Modifier.padding(18.dp)) {
       Row(
@@ -243,12 +216,13 @@ fun CollapsibleCategoryBudgets(
             text = "CATEGORY BUDGETS",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
           )
           Text(
             text = "${categories.size} categories active",
             style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurface
           )
         }
 
@@ -298,30 +272,71 @@ private fun CategoryBudgetRow(item: CategorySpendingSummary) {
     (item.budgetProgress ?: 0f) >= 0.75f -> MaterialTheme.colorScheme.tertiary
     else -> MaterialTheme.colorScheme.primary
   }
-  val useLargeFont = useLargeFontLayout()
 
   Column {
-    if (useLargeFont) {
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-      ) {
-        CategoryNameWithOverBadge(item = item, useLargeFont = true)
-        CategoryBudgetAmounts(item = item, hasBudget = hasBudget, useLargeFont = true)
-      }
-    } else {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        CategoryNameWithOverBadge(
-          item = item,
-          useLargeFont = false,
-          modifier = Modifier.weight(1f)
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          text = item.category.name,
+          style = MaterialTheme.typography.bodyMedium,
+          fontWeight = FontWeight.SemiBold
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        CategoryBudgetAmounts(item = item, hasBudget = hasBudget, useLargeFont = false)
+        if (item.isOverBudget) {
+          Spacer(modifier = Modifier.width(6.dp))
+          Surface(
+            shape = PlutoShapes.small,
+            color = MaterialTheme.colorScheme.errorContainer
+          ) {
+            Text(
+              text = "OVER",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onErrorContainer,
+              fontSize = 9.sp,
+              modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+          }
+        }
+      }
+
+      Column(horizontalAlignment = Alignment.End) {
+        val spent = dualAmount(item.totalDestAmount, item.totalHomeAmount)
+        val budget = item.budgetHome?.let { dualAmount(item.budgetDest, it) }
+        if (hasBudget && budget != null) {
+          Text(
+            text = "${spent.primary} / ${budget.primary}",
+            style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+            fontWeight = FontWeight.Bold,
+            color = if (item.isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+          )
+          val pct = ((item.budgetProgress ?: 0f) * 100).toInt()
+          val detail = listOfNotNull(
+            spent.secondary?.let { "$it / ${budget.secondary ?: budget.primary}" },
+            "$pct% of budget"
+          ).joinToString(" · ")
+          Text(
+            text = detail,
+            style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        } else {
+          Text(
+            text = spent.primary,
+            style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+            fontWeight = FontWeight.Bold
+          )
+          spent.secondary?.let { secondary ->
+            Text(
+              text = secondary,
+              style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        }
       }
     }
 
@@ -337,93 +352,5 @@ private fun CategoryBudgetRow(item: CategorySpendingSummary) {
       trackColor = MaterialTheme.colorScheme.surfaceVariant,
       strokeCap = StrokeCap.Round
     )
-  }
-}
-
-@Composable
-private fun CategoryNameWithOverBadge(
-  item: CategorySpendingSummary,
-  useLargeFont: Boolean,
-  modifier: Modifier = Modifier
-) {
-  Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-    Text(
-      text = item.category.name,
-      style = MaterialTheme.typography.bodyMedium,
-      fontWeight = FontWeight.SemiBold,
-      maxLines = if (useLargeFont) 2 else 1,
-      overflow = TextOverflow.Ellipsis
-    )
-    if (item.isOverBudget) {
-      Spacer(modifier = Modifier.width(6.dp))
-      Surface(
-        shape = PlutoShapes.small,
-        color = MaterialTheme.colorScheme.errorContainer
-      ) {
-        Text(
-          text = "OVER",
-          style = MaterialTheme.typography.labelSmall,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onErrorContainer,
-          fontSize = 9.sp,
-          modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun CategoryBudgetAmounts(
-  item: CategorySpendingSummary,
-  hasBudget: Boolean,
-  useLargeFont: Boolean,
-  modifier: Modifier = Modifier
-) {
-  Column(
-    modifier = modifier,
-    horizontalAlignment = if (useLargeFont) Alignment.Start else Alignment.End
-  ) {
-    val hasDestAmount = item.totalDestAmount != null
-    val amountLabel = if (hasDestAmount) {
-      item.totalDestAmount!!.formatWithCode()
-    } else {
-      item.totalHomeAmount.formatWithCode()
-    }
-    if (hasBudget) {
-      val budgetLabel = item.budgetDest?.formatWithCode() ?: item.budgetHome?.formatWithCode() ?: "—"
-      Text(
-        text = "$amountLabel / $budgetLabel",
-        style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
-        fontWeight = FontWeight.Bold,
-        color = if (item.isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-      )
-      Text(
-        text = "${((item.budgetProgress ?: 0f) * 100).toInt()}% of budget",
-        style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-    } else {
-      Text(
-        text = amountLabel,
-        style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
-        fontWeight = FontWeight.Bold,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-      )
-      if (hasDestAmount) {
-        Text(
-          text = item.totalHomeAmount.formatWithCode(),
-          style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
-    }
   }
 }

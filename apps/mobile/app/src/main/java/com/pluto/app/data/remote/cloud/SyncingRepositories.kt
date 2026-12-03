@@ -1,15 +1,13 @@
 package com.pluto.app.data.remote.cloud
 
-import com.pluto.app.domain.model.AcademicTermSettings
 import com.pluto.app.domain.model.BudgetCycleType
 import com.pluto.app.domain.model.Currency
 import com.pluto.app.domain.model.CurrencyWallet
-import com.pluto.app.domain.model.DualZoneClockEngine
+import com.pluto.app.domain.model.CustomCycleSettings
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.domain.model.Expense
 import com.pluto.app.domain.model.HomeModuleConfig
 import com.pluto.app.domain.model.ThemeMode
-import com.pluto.app.domain.model.TripSettings
-import com.pluto.app.domain.model.UserPersona
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.domain.model.WalletTransaction
 import com.pluto.app.domain.repository.CurrencyWalletRepository
@@ -201,8 +199,8 @@ class SyncingUserSettingsRepository(
     mirrorCurrentSettings()
   }
 
-  override suspend fun updatePersona(persona: UserPersona) {
-    local.updatePersona(persona)
+  override suspend fun updateDashboardPreset(preset: DashboardPreset) {
+    local.updateDashboardPreset(preset)
     mirrorCurrentSettings()
   }
 
@@ -211,13 +209,8 @@ class SyncingUserSettingsRepository(
     mirrorCurrentSettings()
   }
 
-  override suspend fun updateAcademicTermSettings(academicTermSettings: AcademicTermSettings) {
-    local.updateAcademicTermSettings(academicTermSettings)
-    mirrorCurrentSettings()
-  }
-
-  override suspend fun updateTripSettings(tripSettings: TripSettings) {
-    local.updateTripSettings(tripSettings)
+  override suspend fun updateCustomCycleSettings(customCycleSettings: CustomCycleSettings) {
+    local.updateCustomCycleSettings(customCycleSettings)
     mirrorCurrentSettings()
   }
 
@@ -242,16 +235,10 @@ class SyncingUserSettingsRepository(
   }
 
   override suspend fun updateSettings(settings: UserSettings) {
-    val normalized = settings.copy(
-      homeTimeZoneId = DualZoneClockEngine.normalizeHomeTimeZoneId(
-        settings.homeTimeZoneId,
-        settings.homeCurrency
-      )
-    )
-    local.updateSettings(normalized)
+    local.updateSettings(settings)
     if (!CloudMirrorGate.isApplyingRemoteUpdate && auth.currentUser != null) {
       scope.launch {
-        cloud.saveSettings(normalized)
+        cloud.saveSettings(settings)
       }
     }
   }

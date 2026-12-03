@@ -38,13 +38,13 @@ object ExpenseExportService {
     val sb = StringBuilder()
 
     // Header comment/metadata
-    sb.append("# Pluto Multi-Currency Expense Report\n")
+    sb.append("# Pluto Expense Report\n")
     sb.append("# Period: ").append(escapeCsv(periodTitle)).append("\n")
     sb.append("# Generated: ").append(csvDateFormat.format(Date())).append("\n")
-    sb.append("# Reference Equivalent: immutable snapshot recorded per transaction (current reference: ${homeCurrency.code})\n\n")
+    sb.append("# Home Reference Currency: ").append(homeCurrency.code).append("\n\n")
 
     // Column Headers
-    sb.append("Transaction ID,Date,Category,Merchant/Payee,Original Amount,Original Currency,Reference Equivalent,Reference Currency,Exchange Rate,Exchange Rate Date,Receipt Attached,Note\n")
+    sb.append("Transaction ID,Date,Category,Merchant/Payee,Original Amount,Original Currency,Home Equivalent,Home Currency,Exchange Rate,Exchange Rate Date,Receipt Attached,Note\n")
 
     expenses.sortedByDescending { it.timestamp }.forEach { exp ->
       val receiptStatus = if (!exp.receiptUri.isNullOrBlank()) "YES" else "NO"
@@ -127,7 +127,7 @@ object ExpenseExportService {
     var yPos = margin
 
     // 1. Header & Title
-    canvas.drawText("Pluto Multi-Currency Expense Report", margin, yPos + 18f, titlePaint)
+    canvas.drawText("Pluto Expense Report", margin, yPos + 18f, titlePaint)
     yPos += 24f
     canvas.drawText("ACCOUNTING STATEMENT • ${periodTitle.uppercase(Locale.US)}", margin, yPos + 10f, subtitlePaint)
     yPos += 18f
@@ -135,7 +135,7 @@ object ExpenseExportService {
     val generatedDate = pdfHeaderDateFormat.format(Date())
     paint.color = Color.rgb(100, 116, 139)
     paint.textSize = 9f
-    canvas.drawText("Generated on $generatedDate | Current reference: ${homeCurrency.code} | Reference snapshots vary by transaction", margin, yPos + 10f, paint)
+    canvas.drawText("Generated on $generatedDate | Home Currency: ${homeCurrency.code} (${homeCurrency.symbol})", margin, yPos + 10f, paint)
     yPos += 22f
 
     // Divider line
@@ -219,8 +219,8 @@ object ExpenseExportService {
       canvas.drawText("Date", margin + 6f, curY + 14f, headerLabelPaint)
       canvas.drawText("Category", margin + 70f, curY + 14f, headerLabelPaint)
       canvas.drawText("Merchant / Payee", margin + 170f, curY + 14f, headerLabelPaint)
-      canvas.drawText("Original (ISO)", margin + 320f, curY + 14f, headerLabelPaint)
-      canvas.drawText("Reference (ISO)", pageWidth - margin - 110f, curY + 14f, headerLabelPaint)
+      canvas.drawText("Original", margin + 320f, curY + 14f, headerLabelPaint)
+      canvas.drawText("Home Equiv (${homeCurrency.code})", pageWidth - margin - 110f, curY + 14f, headerLabelPaint)
     }
 
     drawTableHeader(yPos)
@@ -246,7 +246,7 @@ object ExpenseExportService {
         yPos = margin
 
         // Draw continued header
-        canvas.drawText("Pluto Multi-Currency Expense Report (Continued)", margin, yPos + 14f, subtitlePaint)
+        canvas.drawText("Pluto Expense Report (Continued)", margin, yPos + 14f, subtitlePaint)
         yPos += 20f
         drawTableHeader(yPos)
         yPos += 24f
@@ -255,8 +255,8 @@ object ExpenseExportService {
       val rowY = yPos
       val dateStr = pdfTableDateFormat.format(Date(exp.timestamp))
       val merchantStr = exp.merchant.ifBlank { exp.note.ifBlank { "—" } }.take(22)
-      val origAmountStr = exp.originalAmount.formatWithCode()
-      val homeAmountStr = exp.homeAmount.formatWithCode()
+      val origAmountStr = exp.originalAmount.format()
+      val homeAmountStr = exp.homeAmount.format()
 
       textPaint.color = Color.rgb(30, 41, 59)
       canvas.drawText(dateStr, margin + 6f, rowY + 11f, textPaint)

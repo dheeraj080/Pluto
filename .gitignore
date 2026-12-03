@@ -39,3 +39,7 @@ npm-debug.log*
 postgres_data/
 internal/
 .agents/
+.idea/
+apps/mobile/app/build/
+# impeccable review artifacts
+apps/mobile/.impeccable/

@@ -65,17 +65,17 @@ class AdaptiveShellAndAuthUiTest {
           onResetOnboardingClick = {},
           cloudSyncState = CloudSyncState.Synced(
             lastSyncedMillis = 1_700_000_000_000L,
-            userEmail = "traveler@example.com",
+            userEmail = "user@example.com",
             syncedRecordsCount = 12
           ),
-          signedInEmail = "traveler@example.com",
-          signedInDisplayName = "Alex Traveler"
+          signedInEmail = "user@example.com",
+          signedInDisplayName = "Alex Morgan"
         )
       }
     }
 
-    composeTestRule.onNodeWithText("Alex Traveler").assertIsDisplayed()
-    composeTestRule.onNodeWithText("traveler@example.com").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Alex Morgan").assertIsDisplayed()
+    composeTestRule.onNodeWithText("user@example.com").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_cloud_sync_status").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_sync_now_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_sign_out_button").assertIsDisplayed()

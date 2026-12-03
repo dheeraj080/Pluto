@@ -60,18 +60,15 @@ class FakeUserSettingsRepository(private var settings: UserSettings) : UserSetti
     settings = settings.copy(themeMode = themeMode)
     flow.value = settings
   }
-  override suspend fun updatePersona(persona: com.pluto.app.domain.model.UserPersona) {
-    settings = settings.copy(persona = persona)
+  override suspend fun updateDashboardPreset(preset: com.pluto.app.domain.model.DashboardPreset) {
+    settings = settings.copy(dashboardPreset = preset)
     flow.value = settings
   }
   override suspend fun updateBudgetCycleType(budgetCycleType: com.pluto.app.domain.model.BudgetCycleType) {
     settings = settings.copy(budgetCycleType = budgetCycleType)
   }
-  override suspend fun updateAcademicTermSettings(academicTermSettings: com.pluto.app.domain.model.AcademicTermSettings) {
-    settings = settings.copy(academicTermSettings = academicTermSettings)
-  }
-  override suspend fun updateTripSettings(tripSettings: com.pluto.app.domain.model.TripSettings) {
-    settings = settings.copy(tripSettings = tripSettings)
+  override suspend fun updateCustomCycleSettings(customCycleSettings: com.pluto.app.domain.model.CustomCycleSettings) {
+    settings = settings.copy(customCycleSettings = customCycleSettings)
   }
   override suspend fun updateBiometricLock(enabled: Boolean, timeoutMinutes: Int) {
     settings = settings.copy(isBiometricLockEnabled = enabled, autoLockTimeoutMinutes = timeoutMinutes)

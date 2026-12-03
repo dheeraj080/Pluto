@@ -24,8 +24,8 @@ import java.util.Locale
  * Safe-to-Spend drops below the user-defined safety threshold.
  *
  * Adheres strictly to dual-currency presentation:
- * - Primary: Active primary currency
- * - Secondary: Reference currency equivalent
+ * - Primary: Active Local Currency (Destination)
+ * - Secondary: Home Currency Equivalent
  */
 class SafeToSpendNotificationHelper(
   private val context: Context
@@ -110,13 +110,13 @@ class SafeToSpendNotificationHelper(
     }
 
     val isExceeded = summary.isDailyBudgetExceeded
-    val tripRemaining = summary.safeToSpendTodayDest?.format() ?: summary.safeToSpendTodayHome.format()
+    val localRemaining = summary.safeToSpendTodayDest?.format() ?: summary.safeToSpendTodayHome.format()
     val homeRemaining = summary.safeToSpendTodayHome.format()
     val thresholdHome = summary.warningThresholdHome?.format() ?: "$20.00"
-    val thresholdTrip = summary.warningThresholdDest?.format()
+    val thresholdLocal = summary.warningThresholdDest?.format()
 
-    val thresholdDesc = if (thresholdTrip != null) {
-      "$thresholdTrip (≈ $thresholdHome)"
+    val thresholdDesc = if (thresholdLocal != null) {
+      "$thresholdLocal (≈ $thresholdHome)"
     } else {
       thresholdHome
     }
@@ -128,9 +128,9 @@ class SafeToSpendNotificationHelper(
     }
 
     val contentText = if (isExceeded) {
-      "Daily safe-to-spend exceeded by $tripRemaining ($homeRemaining in reference currency)."
+      "Remaining daily safe-to-spend is -$localRemaining ($homeRemaining in Home). Slow down spending today!"
     } else {
-      "Remaining: $tripRemaining (≈ $homeRemaining). Below your safety threshold of $thresholdDesc."
+      "Remaining: $localRemaining (≈ $homeRemaining). Dropped below your $thresholdDesc safety minimum."
     }
 
     val intent = Intent(context, MainActivity::class.java).apply {
@@ -173,7 +173,7 @@ class SafeToSpendNotificationHelper(
   fun sendTestNotification(summary: DashboardSummary): Boolean {
     if (!hasNotificationPermission()) return false
 
-    val tripRemaining = summary.safeToSpendTodayDest?.format() ?: summary.safeToSpendTodayHome.format()
+    val localRemaining = summary.safeToSpendTodayDest?.format() ?: summary.safeToSpendTodayHome.format()
     val homeRemaining = summary.safeToSpendTodayHome.format()
     val thresholdDesc = summary.warningThresholdDest?.format()?.let { "$it (≈ ${summary.warningThresholdHome?.format()})" }
       ?: summary.warningThresholdHome?.format() ?: "$20.00"
@@ -188,7 +188,7 @@ class SafeToSpendNotificationHelper(
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    val body = "Test alert: Your daily safe-to-spend is $tripRemaining (≈ $homeRemaining). Safety buffer: $thresholdDesc."
+    val body = "Test alert: Your daily safe-to-spend is $localRemaining (≈ $homeRemaining). Safety buffer: $thresholdDesc."
 
     val notification = NotificationCompat.Builder(context, CHANNEL_ID)
       .setSmallIcon(com.pluto.app.R.drawable.ic_notification_pluto)

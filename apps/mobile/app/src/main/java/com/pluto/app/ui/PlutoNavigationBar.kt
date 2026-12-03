@@ -44,7 +44,6 @@ import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
 import com.pluto.app.ui.theme.plutoPressableScale
 import com.pluto.app.ui.theme.rememberPrefersReducedMotion
-import com.pluto.app.ui.theme.useLargeFontLayout
 
 @Composable
 fun PlutoNavigationBar(
@@ -53,7 +52,6 @@ fun PlutoNavigationBar(
   modifier: Modifier = Modifier
 ) {
   val prefersReducedMotion = rememberPrefersReducedMotion()
-  val useLargeFont = useLargeFontLayout()
 
   Surface(
     color = MaterialTheme.colorScheme.surface,
@@ -65,7 +63,7 @@ fun PlutoNavigationBar(
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
       HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
+        color = MaterialTheme.colorScheme.outline,
         thickness = 1.dp
       )
       Row(
@@ -83,13 +81,13 @@ fun PlutoNavigationBar(
           val animDuration = if (prefersReducedMotion) 0 else PlutoMotion.StateDurationMs
 
           val indicatorColor by animateColorAsState(
-            targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
             animationSpec = tween(durationMillis = animDuration),
             label = "nav_indicator_bg_${destination.name}"
           )
           val iconColor by animateColorAsState(
             targetValue = if (isSelected) {
-              MaterialTheme.colorScheme.onPrimaryContainer
+              MaterialTheme.colorScheme.onPrimary
             } else {
               MaterialTheme.colorScheme.onSurfaceVariant
             },
@@ -98,7 +96,7 @@ fun PlutoNavigationBar(
           )
           val labelColor by animateColorAsState(
             targetValue = if (isSelected) {
-              MaterialTheme.colorScheme.primary
+              MaterialTheme.colorScheme.onBackground
             } else {
               MaterialTheme.colorScheme.onSurfaceVariant
             },
@@ -135,7 +133,7 @@ fun PlutoNavigationBar(
               tonalElevation = 0.dp,
               shadowElevation = 0.dp,
               modifier = Modifier
-                .width(if (useLargeFont) 48.dp else 56.dp)
+                .width(56.dp)
                 .height(30.dp)
             ) {
               Box(contentAlignment = Alignment.Center) {
@@ -154,8 +152,8 @@ fun PlutoNavigationBar(
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
               color = labelColor,
               textAlign = TextAlign.Center,
-              softWrap = !useLargeFont,
-              maxLines = if (useLargeFont) 1 else 2,
+              softWrap = true,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis
             )
           }

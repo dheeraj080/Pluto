@@ -38,10 +38,14 @@ import com.pluto.app.domain.model.Expense
 import com.pluto.app.domain.model.Money
 import com.pluto.app.ui.components.DualCurrencyAmountView
 import com.pluto.app.ui.components.PlutoCard
+import com.pluto.app.ui.components.dualAmount
+import com.pluto.app.ui.components.pairedAmount
 import com.pluto.app.ui.theme.PlutoNumericStyle
 import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
+import com.pluto.app.ui.theme.parseCategoryColor
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -65,9 +69,7 @@ internal fun groupExpensesByDay(
   expenses: List<Expense>,
   destCurrency: Currency,
   homeCurrency: Currency,
-  exchangeRate: BigDecimal?,
-  homeAmountById: Map<String, Money> = emptyMap(),
-  destinationAmountById: Map<String, Money> = emptyMap()
+  exchangeRate: BigDecimal?
 ): List<DayExpenseGroup> {
   if (expenses.isEmpty()) return emptyList()
 
@@ -97,32 +99,26 @@ internal fun groupExpensesByDay(
         else -> fullDateFormat.format(Date(firstExp.timestamp))
       }
 
-      var totalHome = Money.zero(homeCurrency)
-      var totalDest = Money.zero(destCurrency)
+      var sumHome = BigDecimal.ZERO
+      var sumDest = BigDecimal.ZERO
 
       dayExpenses.forEach { exp ->
-        val homeForTotals = homeAmountById[exp.id] ?: exp.homeAmount.takeIf { it.currency == homeCurrency }
-        if (homeForTotals != null) {
-          totalHome += homeForTotals
+        sumHome += exp.homeAmount.amount
+        val destAmt = when {
+          exp.originalCurrency == destCurrency -> exp.originalAmount.amount
+          exchangeRate != null && exchangeRate > BigDecimal.ZERO ->
+            exp.homeAmount.amount.multiply(exchangeRate).setScale(destCurrency.decimalPlaces, RoundingMode.HALF_EVEN)
+          destCurrency == homeCurrency -> exp.homeAmount.amount
+          else -> exp.originalAmount.amount
         }
-
-        val destForTotals = destinationAmountById[exp.id] ?: when {
-          exchangeRate != null && exchangeRate > BigDecimal.ZERO && homeForTotals != null ->
-            Money.of(homeForTotals.amount.multiply(exchangeRate), destCurrency)
-          destCurrency == homeCurrency -> homeForTotals
-          exp.originalCurrency == destCurrency -> exp.originalAmount
-          else -> null
-        }
-        if (destForTotals != null) {
-          totalDest += destForTotals
-        }
+        sumDest += destAmt
       }
 
       DayExpenseGroup(
         dateKey = dateKey,
         dayTitle = dayTitle,
-        totalDest = totalDest,
-        totalHome = totalHome,
+        totalDest = Money.of(sumDest, destCurrency),
+        totalHome = Money.of(sumHome, homeCurrency),
         expenses = dayExpenses
       )
     }
@@ -159,7 +155,7 @@ internal fun DayGroupHeader(
 
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-          text = totalDest.formatWithCode(),
+          text = totalDest.format(),
           style = MaterialTheme.typography.labelMedium.merge(PlutoNumericStyle),
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface
@@ -167,7 +163,7 @@ internal fun DayGroupHeader(
         if (totalDest.currency != totalHome.currency) {
           Spacer(modifier = Modifier.width(4.dp))
           Text(
-            text = totalHome.formatWithCode(),
+            text = "≈ ${totalHome.format()}",
             style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Medium
@@ -194,14 +190,24 @@ fun TransactionRowItem(
 ) {
   val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-  val primaryAmountStr = expense.originalAmount.formatWithCode()
-  val secondaryAmountStr = expense.homeAmount.formatWithCode()
+  val primaryMoney = when {
+    expense.originalCurrency == destinationCurrency -> expense.originalAmount
+    destinationExchangeRate != null && destinationExchangeRate > BigDecimal.ZERO -> {
+      val converted = expense.homeAmount.amount.multiply(destinationExchangeRate)
+        .setScale(destinationCurrency.decimalPlaces, RoundingMode.HALF_EVEN)
+      Money.of(converted, destinationCurrency)
+    }
+    destinationCurrency == homeCurrency -> expense.homeAmount
+    else -> expense.originalAmount
+  }
+
+  val amountPair = pairedAmount(primaryMoney, expense.homeAmount)
 
   Row(
     modifier = modifier
       .fillMaxWidth()
       .background(
-        if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        if (isSelected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
       )
       .minimumInteractiveComponentSize()
@@ -211,9 +217,11 @@ fun TransactionRowItem(
     verticalAlignment = Alignment.CenterVertically
   ) {
     // Category Initial Icon Box
+    val catColor = parseCategoryColor(expense.category.colorHex)
     Surface(
       shape = CircleShape,
-      color = MaterialTheme.colorScheme.primaryContainer,
+      color = catColor.copy(alpha = 0.14f),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       modifier = Modifier.size(40.dp)
     ) {
       Box(contentAlignment = Alignment.Center) {
@@ -221,7 +229,7 @@ fun TransactionRowItem(
           text = expense.category.name.take(1).uppercase(),
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onPrimaryContainer
+          color = catColor
         )
       }
     }
@@ -250,16 +258,12 @@ fun TransactionRowItem(
         Text(
           text = timeFormat.format(Date(expense.timestamp)),
           style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+          color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
           text = "· ${expense.category.name}",
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+          color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (expense.isRecurring) {
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -278,13 +282,20 @@ fun TransactionRowItem(
             )
           }
         }
+        if (expense.originalCurrency != destinationCurrency && expense.originalCurrency != homeCurrency) {
+          Text(
+            text = "· Paid ${pairedAmount(expense.originalAmount, expense.homeAmount).compactLabel()}",
+            style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
       }
     }
 
     // Amounts
     DualCurrencyAmountView(
-      primaryAmount = primaryAmountStr,
-      secondaryAmount = secondaryAmountStr,
+      primaryAmount = amountPair.primary,
+      secondaryAmount = amountPair.secondary,
       primaryStyle = MaterialTheme.typography.bodyLarge,
       secondaryStyle = MaterialTheme.typography.bodySmall,
       secondaryColor = MaterialTheme.colorScheme.primary,
@@ -321,15 +332,16 @@ internal fun FilteredSpendingSummaryCard(
   state: ExpenseListUiState.Success,
   modifier: Modifier = Modifier
 ) {
-  val hasDestinationTotal = state.totalDestSpending != null
-  val primaryMoney = state.totalDestSpending ?: state.totalHomeSpending
-  val primaryTotal = primaryMoney.formatWithCode()
-  val secondaryTotal = if (hasDestinationTotal) state.totalHomeSpending.formatWithCode() else null
+  val total = dualAmount(state.totalDestSpending, state.totalHomeSpending)
+  val heroBg = MaterialTheme.colorScheme.primary
+  val heroFg = MaterialTheme.colorScheme.onPrimary
 
   PlutoCard(
     modifier = modifier.fillMaxWidth(),
     shape = PlutoShapes.large,
-    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    containerColor = heroBg,
+    contentColor = heroFg,
+    borderColor = heroBg
   ) {
     Row(
       modifier = Modifier
@@ -347,44 +359,37 @@ internal fun FilteredSpendingSummaryCard(
           text = "PERIOD TOTAL SPENDING",
           style = MaterialTheme.typography.labelSmall,
           fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.primary,
-          letterSpacing = 0.5.sp
+          color = heroFg.copy(alpha = 0.72f),
+          letterSpacing = 0.8.sp
         )
         Spacer(modifier = Modifier.height(PlutoSpacing.xxs))
         Text(
-          text = primaryTotal,
+          text = total.primary,
           style = MaterialTheme.typography.headlineSmall.merge(PlutoNumericStyle),
           fontWeight = FontWeight.ExtraBold,
-          color = MaterialTheme.colorScheme.onSurface
+          color = heroFg
         )
-        if (secondaryTotal != null) {
+        total.secondary?.let { secondary ->
           Text(
-            text = secondaryTotal,
+            text = "$secondary in ${state.homeCurrency.code}",
             style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
-            color = MaterialTheme.colorScheme.primary,
+            color = heroFg.copy(alpha = 0.78f),
             fontWeight = FontWeight.Medium
-          )
-        }
-        if (state.hasUnconvertedAmounts) {
-          Text(
-            text = "Some older currencies could not be converted with current rates; totals may be incomplete.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.error
           )
         }
       }
 
       Surface(
-        shape = PlutoShapes.medium,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        shape = PlutoShapes.small,
+        color = heroFg.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, heroFg.copy(alpha = 0.22f))
       ) {
         Text(
           text = "${state.filteredExpenses.size} items",
           style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
           fontWeight = FontWeight.SemiBold,
           modifier = Modifier.padding(horizontal = PlutoSpacing.sm, vertical = PlutoSpacing.xs),
-          color = MaterialTheme.colorScheme.onSurfaceVariant
+          color = heroFg
         )
       }
     }

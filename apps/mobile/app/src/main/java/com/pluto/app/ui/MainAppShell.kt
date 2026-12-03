@@ -6,13 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Warning
@@ -61,11 +62,12 @@ import androidx.navigation.toRoute
 import com.pluto.app.data.local.AppDatabase
 import com.pluto.app.data.remote.cloud.CloudSyncState
 import com.pluto.app.domain.model.Currency
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.domain.model.Expense
 import com.pluto.app.domain.model.HomeModuleConfig
 import com.pluto.app.domain.model.ThemeMode
-import com.pluto.app.domain.model.UserPersona
 import com.pluto.app.domain.model.UserSettings
+import com.pluto.app.domain.repository.ExchangeRateRepository
 import com.pluto.app.domain.repository.UserSettingsRepository
 import com.pluto.app.ui.components.EmptyState
 import com.pluto.app.ui.components.PlutoTopBar
@@ -123,10 +125,11 @@ fun MainAppShell(
   onUpdatePrivacyMode: (Boolean) -> Unit = {},
   onUpdateHomeTimeZone: (String?) -> Unit = {},
   onUpdateHomeModules: (List<HomeModuleConfig>) -> Unit = {},
-  onApplyPersonaPreset: (UserPersona) -> Unit = {},
+  onApplyDashboardPreset: (DashboardPreset) -> Unit = {},
   onResetOnboarding: () -> Unit,
   onSeedDummyData: () -> Unit = {},
   database: AppDatabase? = null,
+  exchangeRateRepository: ExchangeRateRepository? = null,
   userSettingsRepository: UserSettingsRepository? = null,
   cloudSyncState: CloudSyncState = CloudSyncState.Idle,
   signedInEmail: String? = null,
@@ -152,6 +155,7 @@ fun MainAppShell(
   var isAddingOrEditingExpense by rememberSaveable { mutableStateOf(false) }
   var selectedExpenseDetail by remember { mutableStateOf<Expense?>(null) }
   var isAddingOrEditingWallet by rememberSaveable { mutableStateOf(false) }
+  var showCustomRatesDialog by rememberSaveable { mutableStateOf(false) }
   var showBackupRestoreDialog by rememberSaveable { mutableStateOf(false) }
 
   val snackbarHostState = remember { SnackbarHostState() }
@@ -160,9 +164,13 @@ fun MainAppShell(
   val walletsLoadState by walletViewModel.walletsLoadState.collectAsStateWithLifecycle()
 
   SettingsDialogsHost(
+    userSettings = userSettings,
+    showCustomRatesDialog = showCustomRatesDialog,
+    onDismissCustomRates = { showCustomRatesDialog = false },
     showBackupRestoreDialog = showBackupRestoreDialog,
     onDismissBackupRestore = { showBackupRestoreDialog = false },
     database = database,
+    exchangeRateRepository = exchangeRateRepository,
     userSettingsRepository = userSettingsRepository,
     snackbarHostState = snackbarHostState,
     coroutineScope = coroutineScope,
@@ -179,6 +187,7 @@ fun MainAppShell(
       WalletEntryScreen(
         viewModel = walletViewModel,
         userSettings = userSettings,
+        onGetConversionRate = dashboardViewModel::getConversionRate,
         onNavigateBack = { isAddingOrEditingWallet = false },
         onOpenCurrencyPicker = { navController.navigate(CurrencyPickerRoute(CurrencyPickerTarget.WALLET)) }
       )
@@ -194,7 +203,6 @@ fun MainAppShell(
     ) {
       ExpenseEntryScreen(
         viewModel = expenseViewModel,
-        userSettings = userSettings,
         onNavigateBack = { isAddingOrEditingExpense = false },
         onOpenLocalCurrencyPicker = { navController.navigate(CurrencyPickerRoute(CurrencyPickerTarget.EXPENSE_LOCAL)) },
         onExpenseSaved = { savedExpense ->
@@ -272,51 +280,61 @@ fun MainAppShell(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
-          .safeDrawingPadding()
           .fillMaxHeight()
+          .navigationBarsPadding()
           .testTag("main_bottom_nav_bar")
       ) {
-        Spacer(modifier = Modifier.weight(1f))
-        TopLevelDestination.entries.forEach { destination ->
-          val selected = selectedTab == destination
-          NavigationRailItem(
-            selected = selected,
-            onClick = { navigateToTopLevel(destination) },
-            alwaysShowLabel = true,
-            icon = {
-              Icon(
-                imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp)
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .verticalScroll(rememberScrollState()),
+          contentAlignment = Alignment.Center
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(PlutoSpacing.xs)
+          ) {
+            TopLevelDestination.entries.forEach { destination ->
+              val selected = selectedTab == destination
+              NavigationRailItem(
+                selected = selected,
+                onClick = { navigateToTopLevel(destination) },
+                alwaysShowLabel = true,
+                icon = {
+                  Icon(
+                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                  )
+                },
+                label = {
+                  Text(
+                    text = destination.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    softWrap = true,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                },
+                colors = NavigationRailItemDefaults.colors(
+                  selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                  selectedTextColor = MaterialTheme.colorScheme.onBackground,
+                  indicatorColor = MaterialTheme.colorScheme.primary,
+                  unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                  unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .testTag("nav_tab_${destination.name.lowercase()}")
               )
-            },
-            label = {
-              Text(
-                text = destination.title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                softWrap = true,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-              )
-            },
-            colors = NavigationRailItemDefaults.colors(
-              selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-              selectedTextColor = MaterialTheme.colorScheme.primary,
-              indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-              unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-              unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-            ),
-            modifier = Modifier
-              .minimumInteractiveComponentSize()
-              .testTag("nav_tab_${destination.name.lowercase()}")
-          )
+            }
+          }
         }
-        Spacer(modifier = Modifier.weight(1f))
       }
       VerticalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
+        color = MaterialTheme.colorScheme.outline,
         thickness = 1.dp
       )
     }
@@ -338,7 +356,6 @@ fun MainAppShell(
         modifier = Modifier
           .fillMaxSize()
           .padding(innerPadding)
-          .consumeWindowInsets(innerPadding)
       ) {
         NavHost(
           navController = navController,
@@ -370,16 +387,16 @@ fun MainAppShell(
               onSelectDestinationCurrency = onUpdateDestinationCurrency,
               onSelectHomeCurrency = onUpdateHomeCurrency,
               onUpdateSpendingCaps = onUpdateSpendingCaps,
-              onUpdateAcademicTermSettings = { term -> dashboardViewModel.updateAcademicTermSettings(term) },
+              onUpdateCustomCycleSettings = { cycle -> dashboardViewModel.updateCustomCycleSettings(cycle) },
               onUpdateWarningThreshold = onUpdateWarningThreshold,
               onUpdateHomeTimeZone = onUpdateHomeTimeZone,
               onUpdateHomeModules = { modules ->
                 dashboardViewModel.updateHomeModules(modules)
                 onUpdateHomeModules(modules)
               },
-              onApplyPersonaPreset = { persona ->
-                dashboardViewModel.updatePersona(persona)
-                onApplyPersonaPreset(persona)
+              onApplyDashboardPreset = { preset ->
+                dashboardViewModel.updateDashboardPreset(preset)
+                onApplyDashboardPreset(preset)
               }
             )
           }
@@ -448,11 +465,12 @@ fun MainAppShell(
               onNavigateToConverter = { navController.navigate(ConverterRoute) },
               onNavigateBack = { navController.popBackStack() },
               onUpdateThemeMode = onUpdateThemeMode,
-              onUpdatePersona = { persona -> dashboardViewModel.updatePersona(persona) },
-              onUpdateAcademicTermSettings = { term -> dashboardViewModel.updateAcademicTermSettings(term) },
+              onUpdatePreset = { preset -> dashboardViewModel.updateDashboardPreset(preset) },
+              onUpdateCustomCycleSettings = { cycle -> dashboardViewModel.updateCustomCycleSettings(cycle) },
               onUpdateBiometricLock = onUpdateBiometricLock,
               onUpdatePrivacyMode = onUpdatePrivacyMode,
               onUpdateWarningThreshold = onUpdateWarningThreshold,
+              onOpenCustomRates = { showCustomRatesDialog = true },
               onOpenBackupRestore = { showBackupRestoreDialog = true },
               cloudSyncState = cloudSyncState,
               signedInEmail = signedInEmail,
@@ -526,12 +544,12 @@ fun MainAppShell(
           composable<CurrencyPickerRoute> { backStackEntry ->
             val target = backStackEntry.toRoute<CurrencyPickerRoute>().target
             val (pickerTitle, initialCurrency) = when (target) {
-              CurrencyPickerTarget.HOME -> "Select Reference Currency" to userSettings.homeCurrency
-              CurrencyPickerTarget.DESTINATION -> "Select Primary Spending Currency" to userSettings.destinationCurrency
+              CurrencyPickerTarget.HOME -> "Select Home Currency" to userSettings.homeCurrency
+              CurrencyPickerTarget.DESTINATION -> "Select Local Currency" to userSettings.destinationCurrency
               CurrencyPickerTarget.CONVERTER_SOURCE -> "Convert From" to converterViewModel.sourceCurrency.value
               CurrencyPickerTarget.CONVERTER_TARGET -> "Convert To" to converterViewModel.targetCurrency.value
-              CurrencyPickerTarget.EXPENSE_LOCAL -> "Select Primary (Spent) Currency" to expenseViewModel.formState.value.localCurrency
-              CurrencyPickerTarget.EXPENSE_HOME -> "Select Reference (Target) Currency" to expenseViewModel.formState.value.homeCurrency
+              CurrencyPickerTarget.EXPENSE_LOCAL -> "Select Local (Spent) Currency" to expenseViewModel.formState.value.localCurrency
+              CurrencyPickerTarget.EXPENSE_HOME -> "Select Home (Target) Currency" to expenseViewModel.formState.value.homeCurrency
               CurrencyPickerTarget.WALLET -> "Select Wallet Currency" to walletViewModel.formState.value.currency
             }
             CurrencySelectionScreen(
@@ -541,11 +559,11 @@ fun MainAppShell(
                 when (target) {
                   CurrencyPickerTarget.HOME -> {
                     onUpdateHomeCurrency(newCurrency)
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Reference currency updated to ${newCurrency.code}") }
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Home currency updated to ${newCurrency.code}") }
                   }
                   CurrencyPickerTarget.DESTINATION -> {
                     onUpdateDestinationCurrency(newCurrency)
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Primary spending currency set to ${newCurrency.name}") }
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Local currency set to ${newCurrency.name}") }
                   }
                   CurrencyPickerTarget.CONVERTER_SOURCE -> converterViewModel.setSourceCurrency(newCurrency)
                   CurrencyPickerTarget.CONVERTER_TARGET -> converterViewModel.setTargetCurrency(newCurrency)

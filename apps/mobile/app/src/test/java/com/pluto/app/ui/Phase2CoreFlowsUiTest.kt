@@ -97,13 +97,11 @@ class Phase2CoreFlowsUiTest {
   fun `receipt clear control meets 48dp touch target and clears receipt cleanly`() {
     val vm = createExpenseViewModel()
     vm.onReceiptSelected("content://media/external/images/123")
-    val settings = UserSettings(homeCurrency = Currency.USD, destinationCurrency = Currency.EUR)
 
     composeTestRule.setContent {
       PlutoTheme {
         ExpenseEntryScreen(
           viewModel = vm,
-          userSettings = settings,
           onNavigateBack = {},
           onExpenseSaved = {}
         )
@@ -184,7 +182,7 @@ class Phase2CoreFlowsUiTest {
   }
 
   @Test
-  @Config(sdk = [36], qualifiers = "w800dp-h1280dp")
+  @Config(qualifiers = "w840dp-h900dp")
   fun `expenses tablet wide pane dismisses detail cleanly on Close`() {
     val repo = FakeExpenseRepository()
     val expense = Expense.create(
@@ -312,6 +310,7 @@ class Phase2CoreFlowsUiTest {
     composeTestRule.onNodeWithTag("dashboard_retry_button").assertIsDisplayed()
     shouldFail = false
     composeTestRule.onNodeWithTag("dashboard_retry_button").performClick()
-    composeTestRule.onNodeWithTag("stacked_cards_hero").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_runway_ring_hero").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("swipeable_wallet_deck").performScrollTo().assertIsDisplayed()
   }
 }

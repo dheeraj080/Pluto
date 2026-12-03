@@ -2,6 +2,8 @@ package com.pluto.app.currency
 
 import com.pluto.app.data.local.exchange.ExchangeRateDao
 import com.pluto.app.data.local.exchange.ExchangeRateEntity
+import com.pluto.app.data.local.exchange.ManualExchangeRateDao
+import com.pluto.app.data.local.exchange.ManualExchangeRateEntity
 import com.pluto.app.data.remote.exchange.ExchangeRateApiService
 import com.pluto.app.data.remote.exchange.ExchangeRateResponseDto
 import com.pluto.app.data.repository.OfflineFirstExchangeRateRepository
@@ -19,14 +21,16 @@ import java.math.BigDecimal
 class LruCacheExchangeRateTest {
 
   private lateinit var fakeDao: FakeExchangeRateDao
+  private lateinit var fakeManualDao: FakeManualExchangeRateDao
   private lateinit var fakeApiService: FakeExchangeRateApiService
   private lateinit var repository: OfflineFirstExchangeRateRepository
 
   @Before
   fun setUp() {
     fakeDao = FakeExchangeRateDao()
+    fakeManualDao = FakeManualExchangeRateDao()
     fakeApiService = FakeExchangeRateApiService()
-    repository = OfflineFirstExchangeRateRepository(fakeDao, fakeApiService)
+    repository = OfflineFirstExchangeRateRepository(fakeDao, fakeManualDao, fakeApiService)
   }
 
   @Test
@@ -62,21 +66,21 @@ class LruCacheExchangeRateTest {
     val jpy = Currency.JPY
     val usd = Currency.USD
 
-    val savedRate = ExchangeRate(
+    val customRate = ExchangeRate(
       fromCurrency = jpy,
       toCurrency = usd,
       rate = BigDecimal("0.0067"),
       timestamp = System.currentTimeMillis(),
-      source = "test"
+      source = "manual"
     )
 
-    repository.saveRate(savedRate)
+    repository.saveRate(customRate)
 
     // Query should resolve directly from LRU cache without hitting DAO
     val cached = repository.getRate(jpy, usd)
     assertNotNull(cached)
     assertEquals(0, fakeDao.getLatestRateCallCount)
-    assertEquals(savedRate.rate, cached?.rate)
+    assertEquals(customRate.rate, cached?.rate)
   }
 
   @Test
@@ -136,8 +140,79 @@ class LruCacheExchangeRateTest {
 
     override suspend fun getAllRates(): List<ExchangeRateEntity> = rates.values.toList()
 
+    override suspend fun deleteManualOverride(from: String, to: String) {
+      rates.remove("${from}_$to")
+    }
+
     override suspend fun clearAll() {
       rates.clear()
+    }
+  }
+
+  private class FakeManualExchangeRateDao : ManualExchangeRateDao {
+    val manualRates = mutableMapOf<Triple<String, String, Long>, ManualExchangeRateEntity>()
+
+    override suspend fun insertManualRate(rate: ManualExchangeRateEntity) {
+      manualRates[Triple(rate.fromCurrency, rate.toCurrency, rate.effectiveFrom)] = rate
+    }
+
+    override suspend fun insertManualRates(rates: List<ManualExchangeRateEntity>) {
+      rates.forEach { manualRates[Triple(it.fromCurrency, it.toCurrency, it.effectiveFrom)] = it }
+    }
+
+    override suspend fun getManualRateForPeriod(
+      from: String,
+      to: String,
+      effectiveFrom: Long
+    ): ManualExchangeRateEntity? = manualRates[Triple(from, to, effectiveFrom)]
+
+    override suspend fun getManualRatesForPair(from: String, to: String): List<ManualExchangeRateEntity> =
+      manualRates.values
+        .filter { it.fromCurrency == from && it.toCurrency == to }
+        .sortedBy { it.effectiveFrom }
+
+    override suspend fun getApplicableManualRate(
+      from: String,
+      to: String,
+      timestamp: Long
+    ): ManualExchangeRateEntity? =
+      manualRates.values
+        .filter { it.fromCurrency == from && it.toCurrency == to && it.isApplicableAt(timestamp) }
+        .maxByOrNull { it.effectiveFrom }
+
+    override fun observeManualRatesForPair(from: String, to: String) =
+      flowOf(
+        manualRates.values
+          .filter { it.fromCurrency == from && it.toCurrency == to }
+          .sortedByDescending { it.effectiveFrom }
+      )
+
+    override fun observeAllManualRates() =
+      flowOf(
+        manualRates.values.sortedWith(
+          compareBy<ManualExchangeRateEntity> { it.fromCurrency }
+            .thenBy { it.toCurrency }
+            .thenBy { it.effectiveFrom }
+        )
+      )
+
+    override suspend fun getAllManualRates(): List<ManualExchangeRateEntity> =
+      manualRates.values.sortedWith(
+        compareBy<ManualExchangeRateEntity> { it.fromCurrency }
+          .thenBy { it.toCurrency }
+          .thenBy { it.effectiveFrom }
+      )
+
+    override suspend fun deleteManualRatePeriod(from: String, to: String, effectiveFrom: Long) {
+      manualRates.remove(Triple(from, to, effectiveFrom))
+    }
+
+    override suspend fun deleteManualRatesForPair(from: String, to: String) {
+      manualRates.keys.removeAll { it.first == from && it.second == to }
+    }
+
+    override suspend fun clearAll() {
+      manualRates.clear()
     }
   }
 

@@ -3,17 +3,19 @@ package com.pluto.app.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -31,17 +33,21 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pluto.app.ui.theme.PlutoNumericStyle
 import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
@@ -49,7 +55,8 @@ import com.pluto.app.ui.theme.plutoHeading
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Global application crash state holder.
+ * Global application recoverable error state holder.
+ * Intended for UI/domain error boundaries; fatal uncaught process exceptions are not masked.
  */
 object GlobalCrashReporter {
   val uncaughtError = MutableStateFlow<Throwable?>(null)
@@ -64,8 +71,34 @@ object GlobalCrashReporter {
 }
 
 /**
- * Production Crash & Error Boundary Composable.
- * Prevents abrupt white-screen crashes, safeguards data integrity, and provides a polite recovery flow.
+ * Produces a non-sensitive diagnostic summary safe for display in the recovery card.
+ */
+internal fun sanitizeErrorSummary(throwable: Throwable): String {
+  val typeName = throwable::class.simpleName?.takeIf { it.isNotBlank() } ?: "UnexpectedIssue"
+  val safeReason = when (throwable) {
+    is IllegalStateException -> "Application state became temporarily inconsistent."
+    is IllegalArgumentException -> "An invalid value prevented this view from loading."
+    is SecurityException -> "A required system security check could not be completed."
+    else -> "An unexpected display or data loading error occurred."
+  }
+  return "Reference: $typeName — $safeReason"
+}
+
+/**
+ * Builds a sanitized diagnostic report for user clipboard sharing without leaking stack-frame
+ * file paths or sensitive financial record values.
+ */
+internal fun buildSanitizedDiagnosticClipboardText(throwable: Throwable): String {
+  val typeName = throwable::class.java.simpleName.ifBlank { "Exception" }
+  val topFrame = throwable.stackTrace.firstOrNull()?.let { frame ->
+    "${frame.className.substringAfterLast('.')}.${frame.methodName}"
+  } ?: "unknown"
+  return "Pluto Diagnostic Summary\nType: $typeName\nLocation: $topFrame"
+}
+
+/**
+ * Recoverable UI Error Boundary Composable.
+ * Renders [ErrorRecoveryScreen] when a recoverable error is reported via [GlobalCrashReporter].
  */
 @Composable
 fun PlutoErrorBoundary(
@@ -74,31 +107,21 @@ fun PlutoErrorBoundary(
 ) {
   val caughtError by GlobalCrashReporter.uncaughtError.collectAsState()
 
-  DisposableEffect(Unit) {
-    val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
-    Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
-      // Handle in-app so the recovery screen can render instead of killing the process.
-      Log.e("PlutoCrash", "Uncaught exception handled in-app", throwable)
-      GlobalCrashReporter.uncaughtError.value = throwable
-    }
-    onDispose {
-      Thread.setDefaultUncaughtExceptionHandler(defaultHandler)
-    }
-  }
-
-  if (caughtError == null) {
+  val activeError = caughtError
+  if (activeError == null) {
     Box(modifier = modifier) {
       content()
     }
   } else {
     ErrorRecoveryScreen(
-      throwable = caughtError!!,
+      throwable = activeError,
       onReset = { GlobalCrashReporter.clear() },
       modifier = modifier
     )
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ErrorRecoveryScreen(
   throwable: Throwable,
@@ -107,6 +130,7 @@ fun ErrorRecoveryScreen(
 ) {
   val context = LocalContext.current
   val scrollState = rememberScrollState()
+  var isResetting by remember(throwable) { mutableStateOf(false) }
 
   Scaffold(
     modifier = modifier
@@ -118,15 +142,17 @@ fun ErrorRecoveryScreen(
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding),
+        .padding(innerPadding)
+        .navigationBarsPadding()
+        .imePadding(),
       contentAlignment = Alignment.Center
     ) {
       Column(
         modifier = Modifier
-          .widthIn(max = 480.dp)
+          .widthIn(max = 520.dp)
           .fillMaxWidth()
           .verticalScroll(scrollState)
-          .padding(PlutoSpacing.xxl),
+          .padding(horizontal = PlutoSpacing.xl, vertical = PlutoSpacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
       ) {
@@ -138,8 +164,8 @@ fun ErrorRecoveryScreen(
           Box(contentAlignment = Alignment.Center) {
             Icon(
               imageVector = Icons.Rounded.Warning,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.error,
+              contentDescription = "Error Warning",
+              tint = MaterialTheme.colorScheme.onErrorContainer,
               modifier = Modifier.size(38.dp)
             )
           }
@@ -159,11 +185,11 @@ fun ErrorRecoveryScreen(
         Spacer(modifier = Modifier.height(PlutoSpacing.sm))
 
         Text(
-          text = "Don't worry — your offline transactions, currency wallets, and budgets remain safe in local storage.",
+          text = "Your local transactions, wallets, and budgets remain saved on this device. Return to the main view or copy a diagnostic summary if the problem persists.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
-          modifier = Modifier.padding(horizontal = PlutoSpacing.md)
+          modifier = Modifier.padding(horizontal = PlutoSpacing.sm)
         )
 
         Spacer(modifier = Modifier.height(PlutoSpacing.xl))
@@ -171,21 +197,21 @@ fun ErrorRecoveryScreen(
         PlutoCard(
           shape = PlutoShapes.large,
           containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-          modifier = Modifier.fillMaxWidth()
+          modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
         ) {
           Column(modifier = Modifier.padding(PlutoSpacing.lg)) {
             Text(
-              text = "Error Diagnostics",
-              style = MaterialTheme.typography.labelMedium,
+              text = "Issue Summary",
+              style = MaterialTheme.typography.labelLarge,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(PlutoSpacing.xs))
             Text(
-              text = "${throwable::class.simpleName ?: "Exception"}: ${throwable.message ?: "Unknown runtime issue"}",
-              style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle).copy(
-                fontSize = 11.sp
-              ),
+              text = sanitizeErrorSummary(throwable),
+              style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
@@ -193,35 +219,46 @@ fun ErrorRecoveryScreen(
 
         Spacer(modifier = Modifier.height(PlutoSpacing.xxl))
 
-        Row(
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.md)
+          horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.md),
+          verticalArrangement = Arrangement.spacedBy(PlutoSpacing.md)
         ) {
           PlutoButton(
-            text = "Copy Log",
+            text = "Copy Summary",
             onClick = {
               val clip = ClipData.newPlainText(
-                "Pluto Error Log",
-                "${throwable::class.java.name}: ${throwable.message}\n" +
-                  throwable.stackTrace.take(8).joinToString("\n")
+                "Pluto Diagnostic Summary",
+                buildSanitizedDiagnosticClipboardText(throwable)
               )
               val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
               clipboard?.setPrimaryClip(clip)
-              Toast.makeText(context, "Error details copied to clipboard", Toast.LENGTH_SHORT).show()
+              Toast.makeText(context, "Diagnostic summary copied", Toast.LENGTH_SHORT).show()
             },
             variant = PlutoButtonVariant.OUTLINED,
             leadingIcon = Icons.Rounded.ContentCopy,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+              .weight(1f, fill = true)
+              .widthIn(min = 140.dp),
             testTag = "error_copy_log_button"
           )
 
           PlutoButton(
-            text = "Continue",
-            onClick = onReset,
+            text = if (isResetting) "Returning..." else "Return to App",
+            onClick = {
+              if (!isResetting) {
+                isResetting = true
+                onReset()
+              }
+            },
+            enabled = !isResetting,
+            isLoading = isResetting,
             variant = PlutoButtonVariant.PRIMARY,
             leadingIcon = Icons.Rounded.Refresh,
-            modifier = Modifier.weight(1f),
-            testTag = "error_continue_button"
+            modifier = Modifier
+              .weight(1f, fill = true)
+              .widthIn(min = 140.dp),
+            testTag = "error_restart_button"
           )
         }
       }

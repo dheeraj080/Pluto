@@ -3,23 +3,24 @@ package com.pluto.app.domain.model
 import java.math.BigDecimal
 
 /**
- * Persona profiles that tailor the financial experience for specific international lifestyles.
+ * Neutral dashboard layout presets that adapt module visibility and pacing defaults
+ * without locking users into lifestyle personas.
  */
-enum class UserPersona(val displayName: String, val subtitle: String, val badge: String) {
-  INTERNATIONAL_STUDENT(
-    displayName = "International Student",
-    subtitle = "Semester allowance runway, tuition, books & flatmate living",
-    badge = "Student Mode"
+enum class DashboardPreset(val displayName: String, val subtitle: String, val badge: String) {
+  MONTHLY(
+    displayName = "Monthly Budget",
+    subtitle = "Monthly spending caps, category budgets & cash flow",
+    badge = "Monthly Preset"
   ),
-  EXPAT(
-    displayName = "Expat & Remote Worker",
-    subtitle = "Monthly income, recurring housing, utilities & remittances",
-    badge = "Expat Mode"
+  CUSTOM_HORIZON(
+    displayName = "Custom Horizon",
+    subtitle = "Fixed-date budget runway, committed costs & daily pace",
+    badge = "Horizon Preset"
   ),
-  TOURIST(
-    displayName = "Short-Term Spending",
-    subtitle = "Fixed-period budget, daily spending pace & live FX",
-    badge = "Short-Cycle Mode"
+  DAILY_TRACKER(
+    displayName = "Daily Focus",
+    subtitle = "Daily safe-to-spend cap, 30-day trend & quick activity",
+    badge = "Daily Preset"
   )
 }
 
@@ -29,15 +30,15 @@ enum class UserPersona(val displayName: String, val subtitle: String, val badge:
 enum class HomeModuleId(val title: String, val description: String) {
   STACKED_WALLETS(
     title = "Wallet Summary",
-    description = "Active primary wallet & reserve overview"
+    description = "Active local wallet & reserve overview"
   ),
   DAILY_SAFE_TO_SPEND(
     title = "Daily Safe-to-Spend",
     description = "Remaining daily allowance & cap progress"
   ),
   CYCLE_RUNWAY(
-    title = "Cycle Runway",
-    description = "Semester or fixed-period pace & discretionary left"
+    title = "Budget Cycle Runway",
+    description = "Custom cycle pace & discretionary left"
   ),
   CASH_FLOW_SUMMARY(
     title = "Cash Flow Summary",
@@ -63,19 +64,19 @@ data class HomeModuleConfig(
 )
 
 object HomeLayoutPresets {
-  fun forPersona(persona: UserPersona): List<HomeModuleConfig> {
-    val enabledOrder = when (persona) {
-      UserPersona.INTERNATIONAL_STUDENT -> listOf(
-        HomeModuleId.CYCLE_RUNWAY,
-        HomeModuleId.DAILY_SAFE_TO_SPEND,
-        HomeModuleId.RECENT_EXPENSES
-      )
-      UserPersona.EXPAT -> listOf(
+  fun forPreset(preset: DashboardPreset): List<HomeModuleConfig> {
+    val enabledOrder = when (preset) {
+      DashboardPreset.MONTHLY -> listOf(
         HomeModuleId.CASH_FLOW_SUMMARY,
         HomeModuleId.CATEGORY_BUDGETS,
         HomeModuleId.RECENT_EXPENSES
       )
-      UserPersona.TOURIST -> listOf(
+      DashboardPreset.CUSTOM_HORIZON -> listOf(
+        HomeModuleId.CYCLE_RUNWAY,
+        HomeModuleId.DAILY_SAFE_TO_SPEND,
+        HomeModuleId.RECENT_EXPENSES
+      )
+      DashboardPreset.DAILY_TRACKER -> listOf(
         HomeModuleId.DAILY_SAFE_TO_SPEND,
         HomeModuleId.SPENDING_TREND,
         HomeModuleId.RECENT_EXPENSES
@@ -90,8 +91,8 @@ object HomeLayoutPresets {
    * Ensures every [HomeModuleId] appears exactly once in a persisted module list,
    * preserving stored order and appending any newly introduced modules as disabled.
    */
-  fun normalize(modules: List<HomeModuleConfig>, persona: UserPersona): List<HomeModuleConfig> {
-    if (modules.isEmpty()) return forPersona(persona)
+  fun normalize(modules: List<HomeModuleConfig>, preset: DashboardPreset): List<HomeModuleConfig> {
+    if (modules.isEmpty()) return forPreset(preset)
     val seen = LinkedHashSet<HomeModuleId>()
     val result = mutableListOf<HomeModuleConfig>()
     for (entry in modules) {
@@ -107,45 +108,34 @@ object HomeLayoutPresets {
     return result
   }
 
-  fun matchesPreset(modules: List<HomeModuleConfig>, persona: UserPersona): Boolean {
-    val preset = forPersona(persona)
-    val normalized = normalize(modules, persona)
-    if (normalized.size != preset.size) return false
-    return normalized.zip(preset).all { (a, b) -> a.id == b.id && a.isEnabled == b.isEnabled }
+  fun matchesPreset(modules: List<HomeModuleConfig>, preset: DashboardPreset): Boolean {
+    val presetModules = forPreset(preset)
+    val normalized = normalize(modules, preset)
+    if (normalized.size != presetModules.size) return false
+    return normalized.zip(presetModules).all { (a, b) -> a.id == b.id && a.isEnabled == b.isEnabled }
   }
 
-  fun isCustomLayout(modules: List<HomeModuleConfig>, persona: UserPersona): Boolean =
-    !matchesPreset(modules, persona)
+  fun isCustomLayout(modules: List<HomeModuleConfig>, preset: DashboardPreset): Boolean =
+    !matchesPreset(modules, preset)
 }
 
 /**
- * Flexible budget cycle types matching different life stages and financial schedules.
+ * Generalized budget cycle options.
  */
 enum class BudgetCycleType(val displayName: String) {
-  ACADEMIC_TERM("Academic Semester / Term"),
-  MONTHLY("Monthly Calendar / Payday"),
-  TRIP("Fixed Period")
+  MONTHLY("Monthly Calendar"),
+  CUSTOM("Custom Budget Cycle")
 }
 
 /**
- * Configuration for an academic term (semester, trimester, or quarter).
+ * Configuration for a custom fixed-date budget cycle / horizon.
  */
-data class AcademicTermSettings(
-  val termName: String = "Fall Semester",
-  val termStartDate: Long = System.currentTimeMillis() - (14L * 86400000L), // started 2 weeks ago
-  val termEndDate: Long = System.currentTimeMillis() + (90L * 86400000L),  // ~90 days remaining
-  val totalAllowanceHome: BigDecimal = BigDecimal("6000.00"),
-  val tuitionAndFixedCommittedHome: BigDecimal = BigDecimal("1500.00")
-)
-
-/**
- * Configuration for a fixed spending period.
- */
-data class TripSettings(
-  val tripName: String = "Current Period",
-  val tripStartDate: Long = System.currentTimeMillis(),
-  val tripEndDate: Long = System.currentTimeMillis() + (14L * 86400000L),
-  val totalTripBudgetHome: BigDecimal = BigDecimal("1500.00")
+data class CustomCycleSettings(
+  val cycleName: String = "Current Budget Cycle",
+  val startDate: Long = System.currentTimeMillis() - (14L * 86400000L),
+  val endDate: Long = System.currentTimeMillis() + (30L * 86400000L),
+  val totalBudgetHome: BigDecimal = BigDecimal("3000.00"),
+  val fixedCommittedHome: BigDecimal = BigDecimal("1000.00")
 )
 
 /**
@@ -154,10 +144,9 @@ data class TripSettings(
 data class UserSettings(
   val homeCurrency: Currency = Currency.USD,
   val destinationCurrency: Currency = Currency.EUR,
-  val persona: UserPersona = UserPersona.INTERNATIONAL_STUDENT,
-  val budgetCycleType: BudgetCycleType = BudgetCycleType.ACADEMIC_TERM,
-  val academicTermSettings: AcademicTermSettings = AcademicTermSettings(),
-  val tripSettings: TripSettings = TripSettings(),
+  val dashboardPreset: DashboardPreset = DashboardPreset.MONTHLY,
+  val budgetCycleType: BudgetCycleType = BudgetCycleType.MONTHLY,
+  val customCycleSettings: CustomCycleSettings = CustomCycleSettings(),
   val firstDayOfWeek: Int = 1,
   val defaultCategoryId: String = Category.FOOD.id,
   val dailySpendingCap: BigDecimal? = null,
@@ -172,7 +161,7 @@ data class UserSettings(
   val autoLockTimeoutMinutes: Int = 1,
   val isPrivacyModeEnabled: Boolean = false,
   val homeTimeZoneId: String? = null,
-  val homeModules: List<HomeModuleConfig> = HomeLayoutPresets.forPersona(persona)
+  val homeModules: List<HomeModuleConfig> = HomeLayoutPresets.forPreset(dashboardPreset)
 )
 
 enum class ThemeMode {

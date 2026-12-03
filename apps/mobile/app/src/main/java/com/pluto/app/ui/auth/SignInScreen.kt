@@ -1,10 +1,12 @@
 package com.pluto.app.ui.auth
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -43,6 +46,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -62,6 +68,7 @@ fun SignInScreen(
   onContinueOffline: () -> Unit = {}
 ) {
   var errorMessage by remember { mutableStateOf<String?>(null) }
+  var isSigningIn by remember { mutableStateOf(false) }
 
   Scaffold(
     modifier = modifier
@@ -69,18 +76,21 @@ fun SignInScreen(
       .testTag("sign_in_screen"),
     contentWindowInsets = WindowInsets.safeDrawing
   ) { innerPadding ->
-    Box(
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
         .background(MaterialTheme.colorScheme.background)
-        .padding(innerPadding),
+        .padding(innerPadding)
+        .navigationBarsPadding()
+        .imePadding(),
       contentAlignment = Alignment.Center
     ) {
+      val heroHeight = if (maxHeight < 620.dp) 140.dp else 210.dp
+
       Column(
         modifier = Modifier
           .widthIn(max = 480.dp)
           .fillMaxWidth()
-          .imePadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = PlutoSpacing.xl, vertical = PlutoSpacing.lg),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -89,11 +99,11 @@ fun SignInScreen(
 
         Image(
           painter = painterResource(id = R.drawable.img_onboarding_hero),
-          contentDescription = "Pluto multi-currency finance illustration",
+          contentDescription = "Pluto multi-currency personal finance illustration",
           contentScale = ContentScale.Crop,
           modifier = Modifier
             .fillMaxWidth()
-            .height(210.dp)
+            .height(heroHeight)
             .clip(PlutoShapes.extraLarge)
             .border(
               width = 1.dp,
@@ -141,7 +151,7 @@ fun SignInScreen(
             AuthFeatureRow(
               icon = Icons.Rounded.CurrencyExchange,
               title = "Dual-Currency Precision",
-              subtitle = "Track primary spending and reference currency equivalents side-by-side."
+              subtitle = "Track local spending and home currency equivalents side-by-side."
             )
             AuthFeatureRow(
               icon = Icons.Rounded.Lock,
@@ -158,6 +168,7 @@ fun SignInScreen(
             color = MaterialTheme.colorScheme.errorContainer,
             modifier = Modifier
               .fillMaxWidth()
+              .semantics { liveRegion = LiveRegionMode.Polite }
               .testTag("sign_in_error_banner")
           ) {
             Text(
@@ -181,6 +192,9 @@ fun SignInScreen(
           },
           onAuthCancelled = {
             errorMessage = null
+          },
+          onLoadingChanged = { loading ->
+            isSigningIn = loading
           }
         )
 
@@ -188,6 +202,7 @@ fun SignInScreen(
 
         PlutoButton(
           text = stringResource(R.string.sign_in_continue_offline),
+          enabled = !isSigningIn,
           onClick = {
             errorMessage = null
             onContinueOffline()
@@ -223,14 +238,15 @@ private fun AuthFeatureRow(
   Row(verticalAlignment = Alignment.Top) {
     Surface(
       shape = PlutoShapes.small,
-      color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+      color = MaterialTheme.colorScheme.surfaceVariant,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       modifier = Modifier.size(36.dp)
     ) {
       Box(contentAlignment = Alignment.Center) {
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
+          tint = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.size(18.dp)
         )
       }

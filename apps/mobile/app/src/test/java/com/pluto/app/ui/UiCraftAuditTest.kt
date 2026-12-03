@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,11 +24,14 @@ import com.pluto.app.domain.model.Currency
 import com.pluto.app.domain.model.DashboardPeriod
 import com.pluto.app.domain.model.DashboardSummary
 import com.pluto.app.domain.model.Money
+import com.pluto.app.domain.model.UnifiedTransactionItem
+import com.pluto.app.domain.model.UnifiedTransactionType
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.ui.auth.SignInScreen
 import com.pluto.app.ui.components.PlutoButton
 import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.components.SectionHeader
+import com.pluto.app.ui.home.ManageExpensesSection
 import com.pluto.app.ui.home.StackedCardsHero
 import com.pluto.app.ui.settings.SettingsScreen
 import com.pluto.app.ui.theme.PlutoTheme
@@ -75,6 +79,37 @@ class UiCraftAuditTest {
   }
 
   @Test
+  fun `recent activity rows render destination and home amounts`() {
+    composeTestRule.setContent {
+      PlutoTheme {
+        ManageExpensesSection(
+          items = listOf(
+            UnifiedTransactionItem(
+              id = "exp-1",
+              title = "Cafe",
+              subtitle = "Food",
+              type = UnifiedTransactionType.EXPENSE,
+              primaryAmountFormatted = "-€12.50",
+              secondaryAmountFormatted = "≈ -$13.75",
+              timestamp = 0L
+            )
+          ),
+          onExpenseClick = {},
+          onViewAllClick = {},
+          onAddExpenseClick = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("recent_activity_primary_amount", useUnmergedTree = true)
+      .assertIsDisplayed()
+      .assertTextEquals("-€12.50")
+    composeTestRule.onNodeWithTag("recent_activity_secondary_amount", useUnmergedTree = true)
+      .assertIsDisplayed()
+      .assertTextEquals("≈ -$13.75")
+  }
+
+  @Test
   fun `sign in screen title has heading semantics and offline button is 48dp or taller`() {
     composeTestRule.setContent {
       PlutoTheme {
@@ -107,17 +142,17 @@ class UiCraftAuditTest {
           onResetOnboardingClick = {},
           cloudSyncState = CloudSyncState.Synced(
             lastSyncedMillis = 1_700_000_000_000L,
-            userEmail = "traveler@example.com",
+            userEmail = "user@example.com",
             syncedRecordsCount = 5
           ),
-          signedInEmail = "traveler@example.com",
-          signedInDisplayName = "Alex Traveler"
+          signedInEmail = "user@example.com",
+          signedInDisplayName = "Alex Morgan"
         )
       }
     }
 
-    composeTestRule.onNodeWithText("Currency Tools").performScrollTo().assert(isHeadingMatcher)
-    composeTestRule.onNodeWithText("Currency Preferences").performScrollTo().assert(isHeadingMatcher)
+    composeTestRule.onNodeWithText("Currency Tools", ignoreCase = true).performScrollTo().assert(isHeadingMatcher)
+    composeTestRule.onNodeWithText("Currency & Destination", ignoreCase = true).performScrollTo().assert(isHeadingMatcher)
     composeTestRule.onNodeWithTag("settings_sync_now_button").performScrollTo().assertHeightIsAtLeast(48.dp)
     composeTestRule.onNodeWithTag("settings_sign_out_button").performScrollTo().assertHeightIsAtLeast(48.dp)
     composeTestRule.onNodeWithTag("settings_row_currency_converter").performScrollTo().assertHeightIsAtLeast(48.dp)

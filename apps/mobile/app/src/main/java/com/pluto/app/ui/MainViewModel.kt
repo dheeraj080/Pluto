@@ -4,9 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.pluto.app.domain.model.Currency
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.domain.model.HomeLayoutPresets
 import com.pluto.app.domain.model.HomeModuleConfig
-import com.pluto.app.domain.model.UserPersona
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.domain.repository.UserSettingsRepository
 import java.math.BigDecimal
@@ -28,11 +28,7 @@ class MainViewModel(
 
   fun updateHomeCurrency(currency: Currency) {
     viewModelScope.launch {
-      // A custom home zone is only meaningful for the currency it was chosen with.
-      val current = userSettingsRepository.getSettings()
-      userSettingsRepository.updateSettings(
-        current.copy(homeCurrency = currency, homeTimeZoneId = null)
-      )
+      userSettingsRepository.updateHomeCurrency(currency)
     }
   }
 
@@ -84,13 +80,13 @@ class MainViewModel(
     }
   }
 
-  fun applyPersonaPreset(persona: UserPersona) {
+  fun applyDashboardPreset(preset: DashboardPreset) {
     viewModelScope.launch {
       val current = userSettingsRepository.getSettings()
       userSettingsRepository.updateSettings(
         current.copy(
-          persona = persona,
-          homeModules = HomeLayoutPresets.forPersona(persona)
+          dashboardPreset = preset,
+          homeModules = HomeLayoutPresets.forPreset(preset)
         )
       )
     }

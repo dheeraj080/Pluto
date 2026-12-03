@@ -1,6 +1,8 @@
 package com.pluto.app
 
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -19,11 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.pluto.app.data.local.AppDatabase
 import com.pluto.app.data.local.RoomTransactionRunner
 import com.pluto.app.data.remote.cloud.CloudSyncCoordinator
@@ -110,6 +109,7 @@ class MainActivity : FragmentActivity() {
   private val exchangeRateRepository by lazy {
     OfflineFirstExchangeRateRepository(
       dao = database.exchangeRateDao(),
+      manualDao = database.manualExchangeRateDao(),
       apiService = ExchangeRateApiClient.apiService
     )
   }
@@ -316,9 +316,12 @@ class MainActivity : FragmentActivity() {
     lifecycleScope.launch {
       val settings = userSettingsRepository.getSettings()
       BiometricSecurityManager.onAppForegrounded(
-        isBiometricEnabled = settings.isBiometricLockEnabled && BiometricSecurityManager.canAuthenticate(this@MainActivity),
+        isBiometricEnabled = settings.isBiometricLockEnabled,
         timeoutMinutes = settings.autoLockTimeoutMinutes
       )
+      if (settings.isBiometricLockEnabled && BiometricSecurityManager.isAppLocked.value) {
+        BiometricSecurityManager.refreshAvailability(this@MainActivity)
+      }
     }
   }
 
@@ -355,25 +358,25 @@ class MainActivity : FragmentActivity() {
     }
 
     setContent {
-      val context = LocalContext.current
-      val lifecycleOwner = LocalLifecycleOwner.current
-      var canUseBiometricLock by remember { mutableStateOf(BiometricSecurityManager.canAuthenticate(context)) }
-      LaunchedEffect(lifecycleOwner, context) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-          // Device credential enrollment can change while the app is backgrounded.
-          canUseBiometricLock = BiometricSecurityManager.canAuthenticate(context)
-        }
-      }
       val userSettings by mainViewModel.userSettings.collectAsStateWithLifecycle()
       val isAppLocked by BiometricSecurityManager.isAppLocked.collectAsStateWithLifecycle()
+      val biometricAuthState by BiometricSecurityManager.authUiState.collectAsStateWithLifecycle()
       var lockErrorMessage by remember { mutableStateOf<String?>(null) }
 
       PlutoTheme(themeMode = userSettings.themeMode) {
         Surface(modifier = Modifier.fillMaxSize()) {
           PlutoErrorBoundary {
-            if (isAppLocked && userSettings.isBiometricLockEnabled && canUseBiometricLock) {
+            if (isAppLocked && userSettings.isBiometricLockEnabled) {
               BiometricLockScreen(
                 errorMessage = lockErrorMessage,
+                authState = biometricAuthState,
+                onOpenSecuritySettings = {
+                  try {
+                    startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                  } catch (_: Exception) {
+                    lockErrorMessage = "Open Android Settings > Security to set up a screen lock."
+                  }
+                },
                 onUnlockClick = {
                   BiometricSecurityManager.authenticate(
                     activity = this@MainActivity,
@@ -471,6 +474,7 @@ fun PlutoApp(
           expenseViewModel = expenseViewModel,
           isDevMode = isDevMode,
           database = database,
+          exchangeRateRepository = exchangeRateRepository,
           userSettingsRepository = userSettingsRepository,
           cloudSyncState = cloudSyncState,
           signedInEmail = signedInUser?.email,
@@ -492,7 +496,7 @@ fun PlutoApp(
           onUpdatePrivacyMode = mainViewModel::updatePrivacyMode,
           onUpdateHomeTimeZone = mainViewModel::updateHomeTimeZone,
           onUpdateHomeModules = mainViewModel::updateHomeModules,
-          onApplyPersonaPreset = mainViewModel::applyPersonaPreset,
+          onApplyDashboardPreset = mainViewModel::applyDashboardPreset,
           onResetOnboarding = mainViewModel::resetOnboarding,
           onSeedDummyData = onSeedDummyData
         )

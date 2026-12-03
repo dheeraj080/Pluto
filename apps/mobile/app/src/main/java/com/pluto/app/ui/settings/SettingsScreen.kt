@@ -1,25 +1,32 @@
 package com.pluto.app.ui.settings
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,6 +51,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,9 +64,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,14 +76,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
+import com.pluto.app.BuildConfig
 import com.pluto.app.R
 import com.pluto.app.data.remote.cloud.CloudSyncState
 import com.pluto.app.data.remote.cloud.GoogleSignInButton
@@ -87,6 +98,7 @@ import com.pluto.app.ui.components.PlutoButton
 import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.components.PlutoCard
 import com.pluto.app.ui.components.PlutoTopBar
+import com.pluto.app.ui.components.dualAmount
 import com.pluto.app.ui.home.SpendingCapsDialog
 import com.pluto.app.ui.theme.PlutoMotion
 import com.pluto.app.ui.theme.PlutoNumericStyle
@@ -94,13 +106,12 @@ import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
 import com.pluto.app.ui.theme.plutoHeading
 import com.pluto.app.ui.theme.plutoPressableScale
-import com.pluto.app.util.BiometricSecurityManager
 import java.math.BigDecimal
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
   userSettings: UserSettings,
@@ -110,11 +121,12 @@ fun SettingsScreen(
   onUpdateCategoryBudgets: (Map<String, BigDecimal>) -> Unit = {},
   onGetConversionRate: (suspend (Currency, Currency) -> BigDecimal?)? = null,
   onUpdateThemeMode: (com.pluto.app.domain.model.ThemeMode) -> Unit = {},
-  onUpdatePersona: (com.pluto.app.domain.model.UserPersona) -> Unit = {},
-  onUpdateAcademicTermSettings: (com.pluto.app.domain.model.AcademicTermSettings) -> Unit = {},
+  onUpdatePreset: (com.pluto.app.domain.model.DashboardPreset) -> Unit = {},
+  onUpdateCustomCycleSettings: (com.pluto.app.domain.model.CustomCycleSettings) -> Unit = {},
   onUpdateBiometricLock: (Boolean, Int) -> Unit = { _, _ -> },
   onUpdatePrivacyMode: (Boolean) -> Unit = {},
   onUpdateWarningThreshold: (BigDecimal?, Boolean) -> Unit = { _, _ -> },
+  onOpenCustomRates: () -> Unit = {},
   onOpenBackupRestore: () -> Unit = {},
   onResetOnboardingClick: () -> Unit,
   onSeedDummyDataClick: () -> Unit = {},
@@ -131,48 +143,71 @@ fun SettingsScreen(
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
-  val lifecycleOwner = LocalLifecycleOwner.current
-  var canUseBiometricLock by remember { mutableStateOf(BiometricSecurityManager.canAuthenticate(context)) }
-  LaunchedEffect(lifecycleOwner, context) {
-    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-      // Refresh when returning from Android Settings after enrolling/removing a screen lock.
-      canUseBiometricLock = BiometricSecurityManager.canAuthenticate(context)
-    }
-  }
   val homeCurrency = userSettings.homeCurrency
   val destinationCurrency = userSettings.destinationCurrency
   var showCapsDialog by remember { mutableStateOf(false) }
   var showCategoryBudgetsDialog by remember { mutableStateOf(false) }
-  var showPersonaDialog by remember { mutableStateOf(false) }
-  var showTermDialog by remember { mutableStateOf(false) }
+  var showPresetDialog by remember { mutableStateOf(false) }
+  var showCycleDialog by remember { mutableStateOf(false) }
   var showThemeDialog by remember { mutableStateOf(false) }
   var showTimeoutDialog by remember { mutableStateOf(false) }
+  var showAboutDialog by remember { mutableStateOf(false) }
   var signInErrorMessage by remember { mutableStateOf<String?>(null) }
+  var notificationPermissionDeniedMessage by remember { mutableStateOf<String?>(null) }
+
+  val homeToDestRate by produceState<BigDecimal?>(
+    initialValue = null,
+    homeCurrency,
+    destinationCurrency,
+    onGetConversionRate
+  ) {
+    value = when {
+      homeCurrency == destinationCurrency -> BigDecimal.ONE
+      else -> onGetConversionRate?.invoke(homeCurrency, destinationCurrency)
+    }
+  }
+
+  /** Home-denominated settings values shown as destination primary + home secondary. */
+  fun dualHomeSubtitle(homeAmount: BigDecimal, suffix: String): String {
+    val homeMoney = Money.of(homeAmount, homeCurrency)
+    val destMoney = homeToDestRate?.let { rate ->
+      Money.of(homeAmount.multiply(rate), destinationCurrency)
+    }
+    return "${dualAmount(destMoney, homeMoney).compactLabel()} $suffix"
+  }
 
   val notificationPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission()
   ) { granted ->
-    onUpdateWarningThreshold(userSettings.safeToSpendWarningThreshold, granted)
+    if (granted) {
+      notificationPermissionDeniedMessage = null
+      onUpdateWarningThreshold(userSettings.safeToSpendWarningThreshold, true)
+    } else {
+      notificationPermissionDeniedMessage =
+        "Notifications are blocked in Android settings. Enable permission to receive Safe-to-Spend alerts."
+      onUpdateWarningThreshold(userSettings.safeToSpendWarningThreshold, false)
+    }
   }
 
-  if (showPersonaDialog) {
-    com.pluto.app.ui.home.PersonaSwitcherDialog(
-      currentPersona = userSettings.persona,
-      onDismiss = { showPersonaDialog = false },
-      onPersonaSelected = { persona ->
-        onUpdatePersona(persona)
-        showPersonaDialog = false
+  if (showPresetDialog) {
+    com.pluto.app.ui.home.PresetSwitcherDialog(
+      currentPreset = userSettings.dashboardPreset,
+      onDismiss = { showPresetDialog = false },
+      onPresetSelected = { preset ->
+        onUpdatePreset(preset)
+        showPresetDialog = false
       }
     )
   }
 
-  if (showTermDialog) {
-    com.pluto.app.ui.home.TermSettingsDialog(
+  if (showCycleDialog) {
+    com.pluto.app.ui.home.CycleSettingsDialog(
       userSettings = userSettings,
-      onDismiss = { showTermDialog = false },
+      onGetConversionRate = onGetConversionRate,
+      onDismiss = { showCycleDialog = false },
       onSave = { updated ->
-        onUpdateAcademicTermSettings(updated)
-        showTermDialog = false
+        onUpdateCustomCycleSettings(updated)
+        showCycleDialog = false
       }
     )
   }
@@ -201,13 +236,19 @@ fun SettingsScreen(
     )
   }
 
+  if (showAboutDialog) {
+    AboutPlutoDialog(
+      onDismiss = { showAboutDialog = false }
+    )
+  }
+
   Scaffold(
     modifier = modifier.fillMaxSize().testTag("profile_settings_screen"),
     topBar = {
       PlutoTopBar(
         title = "Profile & Settings",
         onNavigateBack = onNavigateBack,
-        titleStyle = MaterialTheme.typography.titleLarge,
+        titleStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
         backButtonTestTag = "settings_back_button"
       )
     }
@@ -223,16 +264,18 @@ fun SettingsScreen(
           .widthIn(max = 720.dp)
           .fillMaxSize()
           .verticalScroll(rememberScrollState())
+          .navigationBarsPadding()
           .padding(horizontal = 20.dp, vertical = 12.dp)
       ) {
-      // 1. Account & Cloud Sync Card (20dp outer = 14dp padding + 6dp inner pill)
+      // 1. Account & Cloud Sync Card
       PlutoCard(
         modifier = Modifier.fillMaxWidth(),
         shape = PlutoShapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+        containerColor = MaterialTheme.colorScheme.surface,
+        borderColor = MaterialTheme.colorScheme.outline,
         testTag = "profile_header_card"
       ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
               shape = CircleShape,
@@ -244,7 +287,7 @@ fun SettingsScreen(
                   imageVector = Icons.Rounded.AccountCircle,
                   contentDescription = "Google account",
                   tint = MaterialTheme.colorScheme.onPrimary,
-                  modifier = Modifier.size(36.dp)
+                  modifier = Modifier.size(34.dp)
                 )
               }
             }
@@ -270,7 +313,7 @@ fun SettingsScreen(
               }
               Spacer(modifier = Modifier.height(2.dp))
               Text(
-                text = "Reference: ${homeCurrency.code} • Primary: ${destinationCurrency.code}",
+                text = "Home: ${homeCurrency.code} • Local: ${destinationCurrency.code}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
@@ -292,7 +335,8 @@ fun SettingsScreen(
               }
               Surface(
                 shape = PlutoShapes.small,
-                color = MaterialTheme.colorScheme.surface
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
               ) {
                 Row(
                   modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -327,9 +371,10 @@ fun SettingsScreen(
 
           if (signedInEmail != null) {
             Spacer(modifier = Modifier.height(14.dp))
-            Row(
+            FlowRow(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp)
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
               val syncEnabled = cloudSyncState !is CloudSyncState.Syncing
               PlutoButton(
@@ -339,7 +384,9 @@ fun SettingsScreen(
                 enabled = syncEnabled,
                 leadingIcon = Icons.Rounded.Sync,
                 testTag = "settings_sync_now_button",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                  .weight(1f)
+                  .widthIn(min = 132.dp)
               )
 
               PlutoButton(
@@ -347,7 +394,9 @@ fun SettingsScreen(
                 onClick = onSignOutClick,
                 variant = PlutoButtonVariant.OUTLINED,
                 testTag = "settings_sign_out_button",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                  .weight(1f)
+                  .widthIn(min = 132.dp)
               )
             }
           } else {
@@ -365,6 +414,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.errorContainer,
                 modifier = Modifier
                   .fillMaxWidth()
+                  .semantics { liveRegion = LiveRegionMode.Polite }
                   .testTag("settings_sign_in_error_banner")
               ) {
                 Text(
@@ -412,13 +462,14 @@ fun SettingsScreen(
           trailingContent = {
             Surface(
               shape = PlutoShapes.small,
-              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+              color = MaterialTheme.colorScheme.surfaceVariant,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
               Text(
                 text = "${homeCurrency.code} ⇄ ${destinationCurrency.code}",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
               )
             }
@@ -435,7 +486,7 @@ fun SettingsScreen(
       Spacer(modifier = Modifier.height(24.dp))
 
       // 3. Preferences Section
-      SettingsSectionHeader(title = "Currency Preferences")
+      SettingsSectionHeader(title = "Currency & Destination")
 
       PlutoCard(
         modifier = Modifier.fillMaxWidth(),
@@ -444,8 +495,8 @@ fun SettingsScreen(
         Column {
           SettingsRowItem(
             icon = Icons.Rounded.Paid,
-            title = "Reference Currency",
-            subtitle = "Currency used for all reports & totals",
+            title = "Home Currency",
+            subtitle = "Reference currency for all reports & totals",
             onClick = onChangeHomeCurrencyClick,
             testTag = "settings_row_home_currency",
             trailingContent = {
@@ -466,8 +517,8 @@ fun SettingsScreen(
 
           SettingsRowItem(
             icon = Icons.Rounded.FlightTakeoff,
-            title = "Primary Spending Currency",
-            subtitle = "Preselected currency when logging expenses",
+            title = "Local / Secondary Currency",
+            subtitle = "Preselected currency when logging local expenses",
             onClick = onChangeDestinationClick,
             testTag = "settings_row_destination_currency",
             trailingContent = {
@@ -479,6 +530,19 @@ fun SettingsScreen(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
               )
             }
+          )
+
+          HorizontalDivider(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.padding(horizontal = 16.dp)
+          )
+
+          SettingsRowItem(
+            icon = Icons.Rounded.Tune,
+            title = "Custom Rate Overrides",
+            subtitle = "Set custom street, kiosk, or cash exchange rates",
+            onClick = onOpenCustomRates,
+            testTag = "settings_row_custom_rates"
           )
         }
       }
@@ -497,7 +561,7 @@ fun SettingsScreen(
             icon = Icons.Rounded.Speed,
             title = "Daily Spending Cap",
             subtitle = userSettings.dailySpendingCap?.let {
-              "${Money.of(it, homeCurrency).format()} per day"
+              dualHomeSubtitle(it, "per day")
             } ?: "Not set (Tap to configure)",
             onClick = { showCapsDialog = true },
             testTag = "settings_row_daily_cap",
@@ -519,7 +583,7 @@ fun SettingsScreen(
             icon = Icons.Rounded.CalendarToday,
             title = "Monthly Spending Cap",
             subtitle = userSettings.monthlySpendingCap?.let {
-              "${Money.of(it, homeCurrency).format()} per month"
+              dualHomeSubtitle(it, "per month")
             } ?: "Not set (Tap to configure)",
             onClick = { showCapsDialog = true },
             testTag = "settings_row_monthly_cap",
@@ -555,6 +619,48 @@ fun SettingsScreen(
               )
             }
           )
+
+          HorizontalDivider(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.padding(horizontal = 16.dp)
+          )
+
+          SettingsRowItem(
+            icon = Icons.Rounded.Tune,
+            title = "Dashboard Layout Preset",
+            subtitle = userSettings.dashboardPreset.displayName,
+            onClick = { showPresetDialog = true },
+            testTag = "settings_row_dashboard_preset",
+            trailingContent = {
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          )
+
+          HorizontalDivider(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.padding(horizontal = 16.dp)
+          )
+
+          SettingsRowItem(
+            icon = Icons.Rounded.CalendarToday,
+            title = "Custom Budget Cycle",
+            subtitle = "${userSettings.customCycleSettings.cycleName} · ${
+              dualHomeSubtitle(userSettings.customCycleSettings.totalBudgetHome, "")
+            }",
+            onClick = { showCycleDialog = true },
+            testTag = "settings_row_custom_cycle",
+            trailingContent = {
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          )
         }
       }
 
@@ -581,8 +687,8 @@ fun SettingsScreen(
         Column {
           val themeSubtitle = when (userSettings.themeMode) {
             com.pluto.app.domain.model.ThemeMode.SYSTEM -> "Follow system default"
-            com.pluto.app.domain.model.ThemeMode.LIGHT -> "Light mode (Warm Alabaster)"
-            com.pluto.app.domain.model.ThemeMode.DARK -> "Dark mode (Deep Espresso)"
+            com.pluto.app.domain.model.ThemeMode.LIGHT -> "Light mode (Swiss Alabaster)"
+            com.pluto.app.domain.model.ThemeMode.DARK -> "Dark mode (Swiss Obsidian)"
           }
 
           SettingsRowItem(
@@ -594,7 +700,8 @@ fun SettingsScreen(
             trailingContent = {
               Surface(
                 shape = PlutoShapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
               ) {
                 Text(
                   text = when (userSettings.themeMode) {
@@ -604,7 +711,7 @@ fun SettingsScreen(
                   },
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.primary,
+                  color = MaterialTheme.colorScheme.onSurface,
                   modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
               }
@@ -643,33 +750,17 @@ fun SettingsScreen(
           SettingsSwitchRowItem(
             icon = Icons.Rounded.Fingerprint,
             title = "Biometric App Lock",
-            subtitle = when {
-              !canUseBiometricLock && userSettings.isBiometricLockEnabled ->
-                "Device security unavailable • turn off to continue"
-              !canUseBiometricLock ->
-                "Unavailable • add a PIN, pattern, or biometric in Android Settings"
-              userSettings.isBiometricLockEnabled ->
-                "Enabled • Require biometric or PIN to unlock"
-              else -> "Disabled • Instant access without lock"
+            subtitle = if (userSettings.isBiometricLockEnabled) {
+              "Enabled • Require biometric or PIN to unlock"
+            } else {
+              "Disabled • Instant access without lock"
             },
             checked = userSettings.isBiometricLockEnabled,
-            enabled = canUseBiometricLock || userSettings.isBiometricLockEnabled,
             onCheckedChange = { checked ->
-              if (!checked || canUseBiometricLock) {
-                onUpdateBiometricLock(checked, userSettings.autoLockTimeoutMinutes)
-              }
+              onUpdateBiometricLock(checked, userSettings.autoLockTimeoutMinutes)
             },
             testTag = "settings_switch_biometric"
           )
-
-          if (!canUseBiometricLock) {
-            Text(
-              text = "App Lock needs a screen lock enrolled on this device (PIN, pattern, or biometrics).",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-          }
 
           if (userSettings.isBiometricLockEnabled) {
             HorizontalDivider(
@@ -694,13 +785,14 @@ fun SettingsScreen(
               trailingContent = {
                 Surface(
                   shape = PlutoShapes.small,
-                  color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                  color = MaterialTheme.colorScheme.surfaceVariant,
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                   Text(
                     text = "${userSettings.autoLockTimeoutMinutes}m",
                     style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = PlutoSpacing.sm, vertical = PlutoSpacing.xs)
                   )
                 }
@@ -747,11 +839,47 @@ fun SettingsScreen(
               ) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
               } else {
+                notificationPermissionDeniedMessage = null
                 onUpdateWarningThreshold(userSettings.safeToSpendWarningThreshold, enabled)
               }
             },
             testTag = "settings_switch_notifications"
           )
+
+          notificationPermissionDeniedMessage?.let { deniedMessage ->
+            Surface(
+              shape = PlutoShapes.medium,
+              color = MaterialTheme.colorScheme.errorContainer,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 14.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("settings_notification_permission_banner")
+            ) {
+              Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Text(
+                  text = deniedMessage,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                PlutoButton(
+                  text = "Open Notification Settings",
+                  onClick = {
+                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                      putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    }
+                    runCatching { context.startActivity(intent) }
+                  },
+                  variant = PlutoButtonVariant.OUTLINED,
+                  testTag = "settings_open_notification_settings_button"
+                )
+              }
+            }
+          }
         }
       }
 
@@ -768,19 +896,20 @@ fun SettingsScreen(
           SettingsRowItem(
             icon = Icons.Rounded.CloudUpload,
             title = "Backup & Restore",
-            subtitle = "Plain JSON archive (not encrypted) • contains sensitive data",
+            subtitle = "Export or restore a portable JSON archive via Files or Google Drive",
             onClick = onOpenBackupRestore,
             testTag = "settings_row_backup_restore",
             trailingContent = {
               Surface(
                 shape = PlutoShapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
               ) {
                 Text(
                   text = "JSON / SAF",
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.primary,
+                  color = MaterialTheme.colorScheme.onSurface,
                   modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
               }
@@ -799,8 +928,6 @@ fun SettingsScreen(
 
       // 6. Developer & Onboarding reset (Rendered only when DEV_MODE=true in .env)
       if (isDevMode) {
-        Spacer(modifier = Modifier.height(24.dp))
-
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -808,14 +935,14 @@ fun SettingsScreen(
         ) {
           SettingsSectionHeader(title = "Developer & Debug Tools")
           Surface(
-            color = MaterialTheme.colorScheme.tertiaryContainer,
+            color = MaterialTheme.colorScheme.primary,
             shape = PlutoShapes.small,
             modifier = Modifier.padding(bottom = PlutoSpacing.sm)
           ) {
             Text(
               text = "DEV MODE",
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onTertiaryContainer,
+              color = MaterialTheme.colorScheme.onPrimary,
               modifier = Modifier.padding(horizontal = PlutoSpacing.sm, vertical = PlutoSpacing.xxs)
             )
           }
@@ -848,9 +975,9 @@ fun SettingsScreen(
             )
           }
         }
-      }
 
-      Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(24.dp))
+      }
 
       // 7. About Section
       SettingsSectionHeader(title = "About")
@@ -860,10 +987,11 @@ fun SettingsScreen(
         shape = PlutoShapes.large
       ) {
         Column {
-          SettingsInfoRowItem(
+          SettingsRowItem(
             icon = Icons.Rounded.Info,
             title = "Pluto",
-            subtitle = "Version 0.0.2 • Offline-First Multi-Currency Finance App",
+            subtitle = "Version ${BuildConfig.VERSION_NAME} • Offline-First Multi-Currency Tracker",
+            onClick = { showAboutDialog = true },
             testTag = "settings_row_about"
           )
         }
@@ -878,10 +1006,11 @@ fun SettingsScreen(
 @Composable
 private fun SettingsSectionHeader(title: String) {
   Text(
-    text = title,
-    style = MaterialTheme.typography.labelLarge,
+    text = title.uppercase(),
+    style = MaterialTheme.typography.labelSmall,
     fontWeight = FontWeight.Bold,
-    color = MaterialTheme.colorScheme.primary,
+    letterSpacing = 0.9.sp,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier = Modifier
       .padding(bottom = 8.dp, start = 4.dp)
       .plutoHeading()
@@ -922,14 +1051,15 @@ private fun SettingsRowItem(
     Surface(
       shape = PlutoShapes.small,
       color = MaterialTheme.colorScheme.surfaceVariant,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       modifier = Modifier.size(40.dp)
     ) {
       Box(contentAlignment = Alignment.Center) {
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(22.dp)
+          tint = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.size(20.dp)
         )
       }
     }
@@ -966,55 +1096,6 @@ private fun SettingsRowItem(
 }
 
 @Composable
-private fun SettingsInfoRowItem(
-  icon: ImageVector,
-  title: String,
-  subtitle: String,
-  testTag: String,
-  modifier: Modifier = Modifier
-) {
-  Row(
-    modifier = modifier
-      .fillMaxWidth()
-      .testTag(testTag)
-      .padding(14.dp),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    Surface(
-      shape = PlutoShapes.small,
-      color = MaterialTheme.colorScheme.surfaceVariant,
-      modifier = Modifier.size(40.dp)
-    ) {
-      Box(contentAlignment = Alignment.Center) {
-        Icon(
-          imageVector = icon,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(22.dp)
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.width(16.dp))
-
-    Column {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.bodyLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurface
-      )
-      Spacer(modifier = Modifier.height(2.dp))
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-    }
-  }
-}
-
-@Composable
 fun ThemeSelectionDialog(
   currentMode: com.pluto.app.domain.model.ThemeMode,
   onDismiss: () -> Unit,
@@ -1030,7 +1111,10 @@ fun ThemeSelectionDialog(
       )
     },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
         ThemeOptionRow(
           title = "System Default",
           description = "Automatically match your Android device appearance",
@@ -1040,14 +1124,14 @@ fun ThemeSelectionDialog(
         )
         ThemeOptionRow(
           title = "Light Mode",
-          description = "Warm alabaster canvas (#F7F8F5) with ivory cards and deep forest green accents",
+          description = "Swiss Alabaster canvas with crisp monochrome ink and hairline cards",
           isSelected = currentMode == com.pluto.app.domain.model.ThemeMode.LIGHT,
           onClick = { onSelectMode(com.pluto.app.domain.model.ThemeMode.LIGHT) },
           testTag = "theme_option_light"
         )
         ThemeOptionRow(
           title = "Dark Mode",
-          description = "Deep espresso forest canvas (#0E1412) with charcoal pine surfaces and mint accents",
+          description = "Swiss Obsidian canvas with charcoal surfaces and bone-white ink",
           isSelected = currentMode == com.pluto.app.domain.model.ThemeMode.DARK,
           onClick = { onSelectMode(com.pluto.app.domain.model.ThemeMode.DARK) },
           testTag = "theme_option_dark"
@@ -1074,11 +1158,14 @@ private fun ThemeOptionRow(
 ) {
   Surface(
     shape = PlutoShapes.medium,
-    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
     modifier = Modifier
       .fillMaxWidth()
+      .minimumInteractiveComponentSize()
       .clip(PlutoShapes.medium)
-      .clickable(onClick = onClick)
+      .clickable(role = Role.RadioButton, onClick = onClick)
+      .semantics { selected = isSelected }
       .testTag(testTag)
   ) {
     Row(
@@ -1090,13 +1177,13 @@ private fun ThemeOptionRow(
           text = title,
           style = MaterialTheme.typography.bodyLarge,
           fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-          color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+          color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
           text = description,
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
+          color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
       if (isSelected) {
@@ -1104,7 +1191,7 @@ private fun ThemeOptionRow(
         Icon(
           imageVector = Icons.Rounded.CheckCircle,
           contentDescription = "Selected",
-          tint = MaterialTheme.colorScheme.primary,
+          tint = MaterialTheme.colorScheme.onPrimary,
           modifier = Modifier.size(20.dp)
         )
       }
@@ -1120,26 +1207,33 @@ private fun SettingsSwitchRowItem(
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
   testTag: String,
-  enabled: Boolean = true,
   modifier: Modifier = Modifier
 ) {
   Row(
     modifier = modifier
       .fillMaxWidth()
+      .minimumInteractiveComponentSize()
+      .toggleable(
+        value = checked,
+        role = Role.Switch,
+        onValueChange = onCheckedChange
+      )
+      .testTag(testTag)
       .padding(16.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
     Surface(
       shape = PlutoShapes.medium,
       color = MaterialTheme.colorScheme.surfaceVariant,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       modifier = Modifier.size(40.dp)
     ) {
       Box(contentAlignment = Alignment.Center) {
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(22.dp)
+          tint = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.size(20.dp)
         )
       }
     }
@@ -1161,11 +1255,11 @@ private fun SettingsSwitchRowItem(
       )
     }
 
+    Spacer(modifier = Modifier.width(12.dp))
+
     Switch(
       checked = checked,
-      onCheckedChange = onCheckedChange,
-      enabled = enabled,
-      modifier = Modifier.testTag(testTag)
+      onCheckedChange = null
     )
   }
 }
@@ -1193,17 +1287,22 @@ fun AutoLockTimeoutDialog(
       )
     },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
         options.forEach { (mins, label) ->
           val isSelected = currentMinutes == mins
           Surface(
             shape = PlutoShapes.medium,
-            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
             modifier = Modifier
               .fillMaxWidth()
+              .minimumInteractiveComponentSize()
               .clip(PlutoShapes.medium)
-              .clickable { onSelectMinutes(mins) }
+              .clickable(role = Role.RadioButton) { onSelectMinutes(mins) }
+              .semantics { selected = isSelected }
               .testTag("autolock_option_$mins")
           ) {
             Row(
@@ -1214,14 +1313,14 @@ fun AutoLockTimeoutDialog(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
               )
               if (isSelected) {
                 Icon(
                   imageVector = Icons.Rounded.CheckCircle,
                   contentDescription = "Selected",
-                  tint = MaterialTheme.colorScheme.primary,
+                  tint = MaterialTheme.colorScheme.onPrimary,
                   modifier = Modifier.size(20.dp)
                 )
               }
@@ -1235,6 +1334,54 @@ fun AutoLockTimeoutDialog(
         text = "Cancel",
         onClick = onDismiss,
         variant = PlutoButtonVariant.GHOST
+      )
+    }
+  )
+}
+
+@Composable
+private fun AboutPlutoDialog(
+  onDismiss: () -> Unit
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = {
+      Text(
+        text = "About Pluto",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.testTag("about_dialog_title")
+      )
+    },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text(
+          text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+          style = MaterialTheme.typography.labelLarge.merge(PlutoNumericStyle),
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.Bold
+        )
+        Text(
+          text = "Pluto keeps your multi-currency expenses, budgets, and currency wallets stored locally on your device. Cloud sync with your Google account and portable JSON backups are always optional.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+          text = "Live and historical exchange rate reference data is fetched from ExchangeRate-API (open.er-api.com) and cached locally for offline travel.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+    },
+    confirmButton = {
+      PlutoButton(
+        text = "Close",
+        onClick = onDismiss,
+        variant = PlutoButtonVariant.GHOST,
+        testTag = "about_dialog_close_button"
       )
     }
   )

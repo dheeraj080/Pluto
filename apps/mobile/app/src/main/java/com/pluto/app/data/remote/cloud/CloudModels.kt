@@ -1,11 +1,11 @@
 package com.pluto.app.data.remote.cloud
 
-import com.pluto.app.domain.model.AcademicTermSettings
 import com.pluto.app.domain.model.BudgetCycleType
 import com.pluto.app.domain.model.Category
 import com.pluto.app.domain.model.Currency
 import com.pluto.app.domain.model.CurrencyWallet
-import com.pluto.app.domain.model.DualZoneClockEngine
+import com.pluto.app.domain.model.CustomCycleSettings
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.domain.model.ExchangeRate
 import com.pluto.app.domain.model.Expense
 import com.pluto.app.domain.model.HomeLayoutPresets
@@ -14,8 +14,6 @@ import com.pluto.app.domain.model.HomeModuleId
 import com.pluto.app.domain.model.Money
 import com.pluto.app.domain.model.RecurrenceFrequency
 import com.pluto.app.domain.model.ThemeMode
-import com.pluto.app.domain.model.TripSettings
-import com.pluto.app.domain.model.UserPersona
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.domain.model.WalletTransaction
 import com.pluto.app.domain.model.WalletTransactionType
@@ -33,17 +31,13 @@ data class CloudUserSettings(
   val userId: String = "",
   val homeCurrencyCode: String = Currency.USD.code,
   val destinationCurrencyCode: String = Currency.EUR.code,
-  val persona: String = UserPersona.INTERNATIONAL_STUDENT.name,
-  val budgetCycleType: String = BudgetCycleType.ACADEMIC_TERM.name,
-  val termName: String = "Fall Semester",
-  val termStartDate: Long = 0L,
-  val termEndDate: Long = 0L,
-  val totalAllowanceHome: String = "6000.00",
-  val tuitionAndFixedCommittedHome: String = "1500.00",
-  val tripName: String = "Current Period",
-  val tripStartDate: Long = 0L,
-  val tripEndDate: Long = 0L,
-  val totalTripBudgetHome: String = "1500.00",
+  val dashboardPreset: String = DashboardPreset.MONTHLY.name,
+  val budgetCycleType: String = BudgetCycleType.MONTHLY.name,
+  val cycleName: String = "Current Budget Cycle",
+  val cycleStartDate: Long = 0L,
+  val cycleEndDate: Long = 0L,
+  val totalCycleBudgetHome: String = "3000.00",
+  val fixedCommittedHome: String = "1000.00",
   val firstDayOfWeek: Int = 1,
   val defaultCategoryId: String = Category.FOOD.id,
   val dailySpendingCap: String? = null,
@@ -64,12 +58,11 @@ data class CloudUserSettings(
   fun toDomain(): UserSettings {
     val home = Currency.requireByCode(homeCurrencyCode)
     val dest = Currency.requireByCode(destinationCurrencyCode)
-    val resolvedPersona = runCatching { UserPersona.valueOf(persona) }.getOrDefault(UserPersona.INTERNATIONAL_STUDENT)
-    val resolvedCycle = runCatching { BudgetCycleType.valueOf(budgetCycleType) }.getOrDefault(BudgetCycleType.ACADEMIC_TERM)
+    val resolvedPreset = parsePreset(dashboardPreset)
+    val resolvedCycle = parseCycleType(budgetCycleType)
     val resolvedTheme = runCatching { ThemeMode.valueOf(themeMode) }.getOrDefault(ThemeMode.SYSTEM)
-    val allowance = totalAllowanceHome.toBigDecimalOrNull()?.max(BigDecimal.ZERO) ?: BigDecimal("6000.00")
-    val tuition = tuitionAndFixedCommittedHome.toBigDecimalOrNull()?.max(BigDecimal.ZERO) ?: BigDecimal("1500.00")
-    val tripBudget = totalTripBudgetHome.toBigDecimalOrNull()?.max(BigDecimal.ZERO) ?: BigDecimal("1500.00")
+    val cycleBudget = totalCycleBudgetHome.toBigDecimalOrNull()?.max(BigDecimal.ZERO) ?: BigDecimal("3000.00")
+    val fixedCommitted = fixedCommittedHome.toBigDecimalOrNull()?.max(BigDecimal.ZERO) ?: BigDecimal("1000.00")
     val parsedBudgets = categoryMonthlyBudgets.entries
       .mapNotNull { (k, v) ->
         v.trim().toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO }?.let { k to it }
@@ -78,23 +71,17 @@ data class CloudUserSettings(
     return UserSettings(
       homeCurrency = home,
       destinationCurrency = dest,
-      persona = resolvedPersona,
+      dashboardPreset = resolvedPreset,
       budgetCycleType = resolvedCycle,
-      academicTermSettings = AcademicTermSettings(
-        termName = termName,
-        termStartDate = termStartDate,
-        termEndDate = termEndDate,
-        totalAllowanceHome = allowance,
-        tuitionAndFixedCommittedHome = tuition
-      ),
-      tripSettings = TripSettings(
-        tripName = tripName,
-        tripStartDate = tripStartDate,
-        tripEndDate = tripEndDate,
-        totalTripBudgetHome = tripBudget
+      customCycleSettings = CustomCycleSettings(
+        cycleName = cycleName,
+        startDate = cycleStartDate,
+        endDate = cycleEndDate,
+        totalBudgetHome = cycleBudget,
+        fixedCommittedHome = fixedCommitted
       ),
       firstDayOfWeek = firstDayOfWeek,
-      defaultCategoryId = defaultCategoryId,
+      defaultCategoryId = Category.findById(defaultCategoryId).id,
       dailySpendingCap = dailySpendingCap?.trim()?.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO },
       monthlySpendingCap = monthlySpendingCap?.trim()?.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO },
       safeToSpendWarningThreshold = safeToSpendWarningThreshold?.trim()?.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO },
@@ -105,16 +92,28 @@ data class CloudUserSettings(
       isBiometricLockEnabled = isBiometricLockEnabled,
       autoLockTimeoutMinutes = autoLockTimeoutMinutes,
       isPrivacyModeEnabled = isPrivacyModeEnabled,
-      homeTimeZoneId = DualZoneClockEngine.normalizeHomeTimeZoneId(homeTimeZoneId, home),
-      homeModules = parseCloudHomeModules(homeModules, resolvedPersona)
+      homeTimeZoneId = homeTimeZoneId?.trim()?.takeIf { it.isNotEmpty() },
+      homeModules = parseCloudHomeModules(homeModules, resolvedPreset)
     )
+  }
+
+  private fun parsePreset(raw: String): DashboardPreset = when (raw) {
+    "INTERNATIONAL_STUDENT" -> DashboardPreset.CUSTOM_HORIZON
+    "EXPAT" -> DashboardPreset.MONTHLY
+    "TOURIST" -> DashboardPreset.DAILY_TRACKER
+    else -> runCatching { DashboardPreset.valueOf(raw) }.getOrDefault(DashboardPreset.MONTHLY)
+  }
+
+  private fun parseCycleType(raw: String): BudgetCycleType = when (raw) {
+    "ACADEMIC_TERM", "TRIP" -> BudgetCycleType.CUSTOM
+    else -> runCatching { BudgetCycleType.valueOf(raw) }.getOrDefault(BudgetCycleType.MONTHLY)
   }
 
   private fun parseCloudHomeModules(
     rawList: List<String>,
-    resolvedPersona: UserPersona
+    resolvedPreset: DashboardPreset
   ): List<HomeModuleConfig> {
-    if (rawList.isEmpty()) return HomeLayoutPresets.forPersona(resolvedPersona)
+    if (rawList.isEmpty()) return HomeLayoutPresets.forPreset(resolvedPreset)
     val parsed = rawList.mapNotNull { entry ->
       val parts = entry.split(":")
       if (parts.size == 2) {
@@ -123,7 +122,7 @@ data class CloudUserSettings(
         if (id != null && enabled != null) HomeModuleConfig(id, enabled) else null
       } else null
     }
-    return HomeLayoutPresets.normalize(parsed, resolvedPersona)
+    return HomeLayoutPresets.normalize(parsed, resolvedPreset)
   }
 
   companion object {
@@ -158,25 +157,38 @@ data class CloudUserSettings(
 
       val modulesRaw = data["homeModules"] as? List<*>
       val parsedModules = modulesRaw?.mapNotNull { it as? String } ?: emptyList()
-      val rawHomeCurrencyCode = (data["homeCurrencyCode"] as? String) ?: Currency.USD.code
-      val homeCurrency = Currency.findByCode(rawHomeCurrencyCode) ?: Currency.USD
+
+      val rawPreset = (data["dashboardPreset"] as? String)
+        ?: (data["persona"] as? String)
+        ?: DashboardPreset.MONTHLY.name
+      val rawCycleName = (data["cycleName"] as? String)
+        ?: (data["termName"] as? String)
+        ?: "Current Budget Cycle"
+      val rawCycleStart = (data["cycleStartDate"] as? Number)?.toLong()
+        ?: (data["termStartDate"] as? Number)?.toLong()
+        ?: 0L
+      val rawCycleEnd = (data["cycleEndDate"] as? Number)?.toLong()
+        ?: (data["termEndDate"] as? Number)?.toLong()
+        ?: 0L
+      val rawTotalBudget = readDecimalString(data["totalCycleBudgetHome"])
+        ?: readDecimalString(data["totalAllowanceHome"])
+        ?: "3000.00"
+      val rawFixedCommitted = readDecimalString(data["fixedCommittedHome"])
+        ?: readDecimalString(data["tuitionAndFixedCommittedHome"])
+        ?: "1000.00"
 
       return CloudUserSettings(
         id = id,
         userId = (data["userId"] as? String) ?: "",
-        homeCurrencyCode = rawHomeCurrencyCode,
+        homeCurrencyCode = (data["homeCurrencyCode"] as? String) ?: Currency.USD.code,
         destinationCurrencyCode = (data["destinationCurrencyCode"] as? String) ?: Currency.EUR.code,
-        persona = (data["persona"] as? String) ?: UserPersona.INTERNATIONAL_STUDENT.name,
-        budgetCycleType = (data["budgetCycleType"] as? String) ?: BudgetCycleType.ACADEMIC_TERM.name,
-        termName = (data["termName"] as? String) ?: "Fall Semester",
-        termStartDate = (data["termStartDate"] as? Number)?.toLong() ?: 0L,
-        termEndDate = (data["termEndDate"] as? Number)?.toLong() ?: 0L,
-        totalAllowanceHome = readDecimalString(data["totalAllowanceHome"]) ?: "6000.00",
-        tuitionAndFixedCommittedHome = readDecimalString(data["tuitionAndFixedCommittedHome"]) ?: "1500.00",
-        tripName = (data["tripName"] as? String) ?: "Current Period",
-        tripStartDate = (data["tripStartDate"] as? Number)?.toLong() ?: 0L,
-        tripEndDate = (data["tripEndDate"] as? Number)?.toLong() ?: 0L,
-        totalTripBudgetHome = readDecimalString(data["totalTripBudgetHome"]) ?: "1500.00",
+        dashboardPreset = rawPreset,
+        budgetCycleType = (data["budgetCycleType"] as? String) ?: BudgetCycleType.MONTHLY.name,
+        cycleName = rawCycleName,
+        cycleStartDate = rawCycleStart,
+        cycleEndDate = rawCycleEnd,
+        totalCycleBudgetHome = rawTotalBudget,
+        fixedCommittedHome = rawFixedCommitted,
         firstDayOfWeek = (data["firstDayOfWeek"] as? Number)?.toInt() ?: 1,
         defaultCategoryId = (data["defaultCategoryId"] as? String) ?: Category.FOOD.id,
         dailySpendingCap = readDecimalString(data["dailySpendingCap"]),
@@ -193,10 +205,7 @@ data class CloudUserSettings(
         isBiometricLockEnabled = (data["isBiometricLockEnabled"] as? Boolean) ?: false,
         autoLockTimeoutMinutes = (data["autoLockTimeoutMinutes"] as? Number)?.toInt() ?: 1,
         isPrivacyModeEnabled = (data["isPrivacyModeEnabled"] as? Boolean) ?: false,
-        homeTimeZoneId = DualZoneClockEngine.normalizeHomeTimeZoneId(
-          data["homeTimeZoneId"] as? String,
-          homeCurrency
-        ),
+        homeTimeZoneId = data["homeTimeZoneId"] as? String,
         homeModules = parsedModules,
         createdAt = createdAt,
         updatedAt = updatedAt
@@ -222,7 +231,7 @@ data class CloudUserSettings(
 
     fun toUpdateMap(s: UserSettings): Map<String, Any> {
       val map = toMutableFieldMap(s)
-      if (DualZoneClockEngine.normalizeHomeTimeZoneId(s.homeTimeZoneId, s.homeCurrency) == null) {
+      if (s.homeTimeZoneId.isNullOrBlank()) {
         map["homeTimeZoneId"] = FieldValue.delete()
       }
       if (s.dailySpendingCap == null || s.dailySpendingCap <= BigDecimal.ZERO) {
@@ -245,17 +254,13 @@ data class CloudUserSettings(
       val map = mutableMapOf<String, Any>(
         "homeCurrencyCode" to s.homeCurrency.code,
         "destinationCurrencyCode" to s.destinationCurrency.code,
-        "persona" to s.persona.name,
+        "dashboardPreset" to s.dashboardPreset.name,
         "budgetCycleType" to s.budgetCycleType.name,
-        "termName" to s.academicTermSettings.termName.take(100),
-        "termStartDate" to s.academicTermSettings.termStartDate,
-        "termEndDate" to s.academicTermSettings.termEndDate,
-        "totalAllowanceHome" to s.academicTermSettings.totalAllowanceHome.max(BigDecimal.ZERO).toPlainString().take(40),
-        "tuitionAndFixedCommittedHome" to s.academicTermSettings.tuitionAndFixedCommittedHome.max(BigDecimal.ZERO).toPlainString().take(40),
-        "tripName" to s.tripSettings.tripName.take(100),
-        "tripStartDate" to s.tripSettings.tripStartDate,
-        "tripEndDate" to s.tripSettings.tripEndDate,
-        "totalTripBudgetHome" to s.tripSettings.totalTripBudgetHome.max(BigDecimal.ZERO).toPlainString().take(40),
+        "cycleName" to s.customCycleSettings.cycleName.take(100),
+        "cycleStartDate" to s.customCycleSettings.startDate,
+        "cycleEndDate" to s.customCycleSettings.endDate,
+        "totalCycleBudgetHome" to s.customCycleSettings.totalBudgetHome.max(BigDecimal.ZERO).toPlainString().take(40),
+        "fixedCommittedHome" to s.customCycleSettings.fixedCommittedHome.max(BigDecimal.ZERO).toPlainString().take(40),
         "firstDayOfWeek" to s.firstDayOfWeek.coerceIn(1, 7),
         "defaultCategoryId" to s.defaultCategoryId.take(64).ifBlank { Category.FOOD.id },
         "warningNotificationsEnabled" to s.warningNotificationsEnabled,
@@ -265,14 +270,13 @@ data class CloudUserSettings(
         "isBiometricLockEnabled" to s.isBiometricLockEnabled,
         "autoLockTimeoutMinutes" to s.autoLockTimeoutMinutes.coerceIn(0, 1440),
         "isPrivacyModeEnabled" to s.isPrivacyModeEnabled,
-        "homeModules" to HomeLayoutPresets.normalize(s.homeModules, s.persona)
+        "homeModules" to HomeLayoutPresets.normalize(s.homeModules, s.dashboardPreset)
           .map { "${it.id.name}:${it.isEnabled}" }
       )
       s.dailySpendingCap?.takeIf { it > BigDecimal.ZERO }?.let { map["dailySpendingCap"] = it.toPlainString().take(40) }
       s.monthlySpendingCap?.takeIf { it > BigDecimal.ZERO }?.let { map["monthlySpendingCap"] = it.toPlainString().take(40) }
       s.safeToSpendWarningThreshold?.takeIf { it > BigDecimal.ZERO }?.let { map["safeToSpendWarningThreshold"] = it.toPlainString().take(40) }
-      DualZoneClockEngine.normalizeHomeTimeZoneId(s.homeTimeZoneId, s.homeCurrency)
-        ?.let { map["homeTimeZoneId"] = it.take(64) }
+      s.homeTimeZoneId?.trim()?.takeIf { it.isNotEmpty() }?.let { map["homeTimeZoneId"] = it.take(64) }
       return map
     }
   }

@@ -37,15 +37,13 @@ sealed interface ConverterUiState {
 }
 
 class ConverterViewModel(
-  private val convertCurrencyUseCase: ConvertCurrencyUseCase,
-  initialSourceCurrency: Currency = Currency.INR,
-  initialTargetCurrency: Currency = Currency.USD
+  private val convertCurrencyUseCase: ConvertCurrencyUseCase
 ) : ViewModel() {
 
-  private val _sourceCurrency = MutableStateFlow(initialSourceCurrency)
+  private val _sourceCurrency = MutableStateFlow(Currency.EUR)
   val sourceCurrency: StateFlow<Currency> = _sourceCurrency.asStateFlow()
 
-  private val _targetCurrency = MutableStateFlow(initialTargetCurrency)
+  private val _targetCurrency = MutableStateFlow(Currency.INR)
   val targetCurrency: StateFlow<Currency> = _targetCurrency.asStateFlow()
 
   private val _amountInput = MutableStateFlow("100")
@@ -132,8 +130,9 @@ class ConverterViewModel(
 
             val freshnessLabel = when {
               rate.source == "identity" -> "Identity rate (1:1)"
-              result.isCached && rate.source.contains("stale") -> "Using cached offline rate (older)"
-              result.isCached -> "Using cached offline rate"
+              rate.source.startsWith("manual") -> "Custom manual rate (overrides market FX)"
+              result.isCached && rate.source.contains("stale") -> "Offline cached rate (older)"
+              result.isCached -> "Offline cached rate"
               else -> "Live exchange rate"
             }
 

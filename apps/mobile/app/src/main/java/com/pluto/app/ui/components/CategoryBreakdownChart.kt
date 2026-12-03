@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,52 +47,117 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pluto.app.domain.model.CategorySpendingSummary
 import com.pluto.app.domain.model.Currency
 import com.pluto.app.domain.model.Money
 import com.pluto.app.ui.theme.PlutoMotion
 import com.pluto.app.ui.theme.PlutoNumericStyle
 import com.pluto.app.ui.theme.PlutoShapes
-import com.pluto.app.ui.theme.PlutoSpacing
 import com.pluto.app.ui.theme.parseCategoryColor
 import com.pluto.app.ui.theme.plutoHeading
 import com.pluto.app.ui.theme.rememberPrefersReducedMotion
-import com.pluto.app.ui.theme.useLargeFontLayout
 import java.math.BigDecimal
+import kotlin.math.PI
 import kotlin.math.atan2
-import kotlin.math.sqrt
+import kotlin.math.hypot
+
+internal data class DonutSliceGeometry(
+  val summary: CategorySpendingSummary,
+  val startAngleDeg: Float,
+  val sweepAngleDeg: Float
+) {
+  val endAngleDeg: Float
+    get() = startAngleDeg + sweepAngleDeg
+}
+
+internal fun computeDonutSliceGeometries(
+  summaries: List<CategorySpendingSummary>
+): List<DonutSliceGeometry> {
+  if (summaries.isEmpty()) return emptyList()
+  val totalPct = summaries.sumOf { it.percentageOfTotal.toDouble().coerceAtLeast(0.0) }
+  if (totalPct <= 0.0) return emptyList()
+
+  val rawSweeps = summaries.map { item ->
+    ((item.percentageOfTotal.toDouble().coerceAtLeast(0.0) / totalPct) * 360.0).toFloat()
+  }
+  val minSliceSweep = if (summaries.size == 1) 360f else 4f
+  val coercedSweeps = rawSweeps.map { it.coerceAtLeast(minSliceSweep) }
+  val coercedTotal = coercedSweeps.sum().coerceAtLeast(1f)
+  val scale = 360f / coercedTotal
+
+  var cursor = 0f
+  return summaries.mapIndexed { idx, summary ->
+    val sweep = if (idx == summaries.lastIndex) {
+      (360f - cursor).coerceAtLeast(0f)
+    } else {
+      coercedSweeps[idx] * scale
+    }
+    val slice = DonutSliceGeometry(
+      summary = summary,
+      startAngleDeg = cursor,
+      sweepAngleDeg = sweep
+    )
+    cursor += sweep
+    slice
+  }
+}
 
 /**
  * Modern Compose-based Data Visualization for Category Spending Breakdown & High-Cost Area Identification.
  * Features:
- * 1. Interactive multi-segment Canvas Donut Chart with center summary inspection.
- * 2. High-Cost Area Detection Banner flagging disproportionate category expenses (>20%).
- * 3. Comparative ranked horizontal bars for easy visual scanning of outflow distribution.
+ * 1. Interactive multi-segment Canvas Donut Chart with accurate polar-angle slice hit-testing.
+ * 2. High-Cost Area Detection Banner flagging disproportionate category expenses (>=20%).
+ * 3. Comparative ranked horizontal bars for easy visual scanning and TalkBack inspection.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryBreakdownChart(
   categorySummaries: List<CategorySpendingSummary>,
   homeCurrency: Currency,
   totalHomeSpending: Money,
+  totalDestSpending: Money? = null,
   modifier: Modifier = Modifier
 ) {
-  var selectedCategory by remember { mutableStateOf<CategorySpendingSummary?>(null) }
+  var selectedCategory by remember(categorySummaries) {
+    mutableStateOf<CategorySpendingSummary?>(null)
+  }
 
-  // High-cost identification: sort descending by home spending amount
   val sortedSummaries = remember(categorySummaries) {
     categorySummaries.sortedByDescending { it.totalHomeAmount.amount }
   }
+  val slices = remember(sortedSummaries) {
+    computeDonutSliceGeometries(sortedSummaries)
+  }
+  val total = dualAmount(totalDestSpending, totalHomeSpending)
 
   val highestCostCategory = sortedSummaries.firstOrNull()
   val isHighConcentration = highestCostCategory != null &&
     highestCostCategory.percentageOfTotal >= BigDecimal("20.0") &&
     totalHomeSpending.amount > BigDecimal.ZERO
+
+  val chartAccessibilityDescription = remember(sortedSummaries, total, selectedCategory) {
+    if (sortedSummaries.isEmpty() || totalHomeSpending.amount <= BigDecimal.ZERO) {
+      "Category spending breakdown chart, no expenses recorded in this period."
+    } else {
+      val breakdownText = sortedSummaries.joinToString(separator = ", ") {
+        val amount = dualAmount(it.totalDestAmount, it.totalHomeAmount)
+        "${it.category.name} ${it.percentageOfTotal}% (${amount.spokenText()})"
+      }
+      val activeText = selectedCategory?.let {
+        val amount = dualAmount(it.totalDestAmount, it.totalHomeAmount)
+        " Currently inspecting ${it.category.name}: ${amount.spokenText()}."
+      }.orEmpty()
+      "Category spending breakdown donut chart. Total spent ${total.spokenText()}. $breakdownText.$activeText"
+    }
+  }
 
   PlutoCard(
     modifier = modifier.fillMaxWidth(),
@@ -104,22 +170,26 @@ fun CategoryBreakdownChart(
         .animateContentSize()
     ) {
       // Header
-      Row(
+      FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(end = 8.dp)
+        ) {
           Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier.size(34.dp)
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
                 imageVector = Icons.Rounded.PieChart,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(18.dp)
               )
             }
@@ -127,34 +197,33 @@ fun CategoryBreakdownChart(
           Spacer(modifier = Modifier.width(10.dp))
           Column {
             Text(
+              text = "CATEGORY BREAKDOWN",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.8.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
               text = "Category Breakdown",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+              color = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.plutoHeading()
-            )
-            Text(
-              text = "Visual spending distribution",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
             )
           }
         }
 
         if (sortedSummaries.isNotEmpty()) {
           Surface(
-            shape = PlutoShapes.medium,
-            color = MaterialTheme.colorScheme.surfaceVariant
+            shape = PlutoShapes.small,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
           ) {
             Text(
               text = "${sortedSummaries.size} Categories",
-              style = MaterialTheme.typography.labelSmall,
+              style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+              fontWeight = FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
           }
@@ -168,68 +237,121 @@ fun CategoryBreakdownChart(
           modifier = Modifier
             .fillMaxWidth()
             .height(140.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), PlutoShapes.large),
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), PlutoShapes.large),
           contentAlignment = Alignment.Center
         ) {
           Text(
             text = "No expenses recorded in this period",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp)
           )
         }
       } else {
-        val largeFontLayout = useLargeFontLayout()
-        // 1. Interactive Donut Chart with a width-responsive canvas.
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-          val donutSize = minOf(200.dp, maxWidth)
-          val donutModifier = Modifier.size(donutSize)
-          val onSliceTapped: (CategorySpendingSummary) -> Unit = { tapped ->
-            selectedCategory = if (selectedCategory?.category?.id == tapped.category.id) null else tapped
-          }
-          val clearSelection: () -> Unit = { selectedCategory = null }
+        // 1. Interactive Donut Chart with Center Data Callout
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(216.dp)
+            .semantics {
+              contentDescription = chartAccessibilityDescription
+              if (selectedCategory != null) {
+                stateDescription = "Selected ${selectedCategory!!.category.name}"
+              }
+            },
+          contentAlignment = Alignment.Center
+        ) {
+          DonutChartCanvas(
+            slices = slices,
+            selectedCategory = selectedCategory,
+            onCategoryTapped = { tapped ->
+              selectedCategory = if (selectedCategory?.category?.id == tapped.category.id) null else tapped
+            },
+            onClearSelection = { selectedCategory = null },
+            modifier = Modifier
+              .size(204.dp)
+              .testTag("donut_chart_canvas")
+          )
 
-          if (largeFontLayout) {
-            // Reflow: place the callout below the donut so scaled-up text has room.
-            Column(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-              DonutChartCanvas(
-                categorySummaries = sortedSummaries,
-                selectedCategory = selectedCategory,
-                onCategoryTapped = onSliceTapped,
-                modifier = donutModifier
+          // Center Hole Info Display (center tap handled cleanly by DonutChartCanvas polar hit-test)
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+              .width(120.dp)
+              .padding(horizontal = 6.dp)
+              .testTag("donut_center_callout")
+          ) {
+            if (selectedCategory != null) {
+              Text(
+                text = selectedCategory!!.category.name,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = parseCategoryColor(selectedCategory!!.category.colorHex),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
               )
-              DonutCenterCallout(
-                selectedCategory = selectedCategory,
-                totalHomeSpending = totalHomeSpending,
-                largeFontLayout = true,
-                onClearSelection = clearSelection,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 8.dp)
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = dualAmount(selectedCategory!!.totalDestAmount, selectedCategory!!.totalHomeAmount).primary,
+                style = MaterialTheme.typography.titleMedium.merge(PlutoNumericStyle),
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
               )
-            }
-          } else {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp),
-              contentAlignment = Alignment.Center
-            ) {
-              DonutChartCanvas(
-                categorySummaries = sortedSummaries,
-                selectedCategory = selectedCategory,
-                onCategoryTapped = onSliceTapped,
-                modifier = donutModifier
+              dualAmount(selectedCategory!!.totalDestAmount, selectedCategory!!.totalHomeAmount).secondary?.let { secondary ->
+                Text(
+                  text = secondary,
+                  style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              Text(
+                text = "${selectedCategory!!.percentageOfTotal}% of total",
+                style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
               )
-              DonutCenterCallout(
-                selectedCategory = selectedCategory,
-                totalHomeSpending = totalHomeSpending,
-                largeFontLayout = false,
-                onClearSelection = clearSelection,
-                modifier = Modifier.padding(horizontal = 16.dp)
+            } else {
+              Text(
+                text = "TOTAL SPENT",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+              )
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = total.primary,
+                style = MaterialTheme.typography.titleLarge.merge(PlutoNumericStyle),
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              total.secondary?.let { secondary ->
+                Text(
+                  text = secondary,
+                  style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              Text(
+                text = "Tap slice or bar",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
               )
             }
           }
@@ -237,12 +359,12 @@ fun CategoryBreakdownChart(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // 2. High-Cost Area Alert Callout (Helps users immediately identify runaway costs)
+        // 2. High-Cost Area Alert Callout
         highestCostCategory?.takeIf { isHighConcentration }?.let { highCat ->
           Surface(
             shape = PlutoShapes.large,
-            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f)),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
             modifier = Modifier
               .fillMaxWidth()
               .testTag("high_cost_area_alert")
@@ -260,18 +382,18 @@ fun CategoryBreakdownChart(
                   .padding(top = 1.dp)
               )
               Spacer(modifier = Modifier.width(10.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+              Column {
+                FlowRow(
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                   Text(
                     text = "High-Cost Area: ${highCat.category.name}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = if (largeFontLayout) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.align(Alignment.CenterVertically)
                   )
-                  Spacer(modifier = Modifier.width(6.dp))
                   Surface(
                     shape = PlutoShapes.small,
                     color = MaterialTheme.colorScheme.error
@@ -281,19 +403,16 @@ fun CategoryBreakdownChart(
                       style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
                       fontWeight = FontWeight.Bold,
                       color = MaterialTheme.colorScheme.onError,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
                       modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                   }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = "${highCat.category.name} represents ${highCat.percentageOfTotal}% (${highCat.totalHomeAmount.format()}) of all expenses. Review recent transactions to keep spending balanced.",
+                  text = "${highCat.category.name} represents ${highCat.percentageOfTotal}% (${dualAmount(highCat.totalDestAmount, highCat.totalHomeAmount).compactLabel()}) of all expenses. Review recent transactions to keep spending balanced.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = if (largeFontLayout) 5 else 3,
-                  overflow = TextOverflow.Ellipsis
+                  lineHeight = 17.sp
                 )
               }
             }
@@ -307,9 +426,7 @@ fun CategoryBreakdownChart(
           text = "RANKED BY EXPENDITURE",
           style = MaterialTheme.typography.labelSmall,
           fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+          color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -339,188 +456,68 @@ fun CategoryBreakdownChart(
 }
 
 @Composable
-private fun DonutCenterCallout(
+private fun DonutChartCanvas(
+  slices: List<DonutSliceGeometry>,
   selectedCategory: CategorySpendingSummary?,
-  totalHomeSpending: Money,
-  largeFontLayout: Boolean,
+  onCategoryTapped: (CategorySpendingSummary) -> Unit,
   onClearSelection: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
-    modifier = modifier
-      .minimumInteractiveComponentSize()
-      .clickable { onClearSelection() }
-  ) {
-    if (selectedCategory != null) {
-      Text(
-        text = selectedCategory.category.name,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        color = parseCategoryColor(selectedCategory.category.colorHex),
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-      )
-      Spacer(modifier = Modifier.height(2.dp))
-      Text(
-        text = selectedCategory.totalHomeAmount.format(),
-        style = MaterialTheme.typography.titleMedium.merge(PlutoNumericStyle),
-        fontWeight = FontWeight.ExtraBold,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-      )
-      Text(
-        text = "${selectedCategory.percentageOfTotal}% of total",
-        style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-    } else {
-      Text(
-        text = "Total Spent",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-      Spacer(modifier = Modifier.height(2.dp))
-      Text(
-        text = totalHomeSpending.format(),
-        style = MaterialTheme.typography.titleLarge.merge(PlutoNumericStyle),
-        fontWeight = FontWeight.ExtraBold,
-        color = MaterialTheme.colorScheme.primary,
-        maxLines = if (largeFontLayout) 2 else 1,
-        overflow = TextOverflow.Ellipsis
-      )
-      Text(
-        text = "Tap slice to inspect",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-    }
-  }
-}
+  val strokeWidthPx = 32f
 
-private data class DonutSlice(
-  val summary: CategorySpendingSummary,
-  val startAngle: Float,
-  val sweepAngle: Float
-)
+  Canvas(
+    modifier = modifier.pointerInput(slices) {
+      detectTapGestures { offset ->
+        val canvasSize = size.width.coerceAtMost(size.height).toFloat()
+        val radius = (canvasSize - strokeWidthPx) / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val dx = offset.x - center.x
+        val dy = offset.y - center.y
+        val dist = hypot(dx, dy)
 
-@Composable
-private fun DonutChartCanvas(
-  categorySummaries: List<CategorySpendingSummary>,
-  selectedCategory: CategorySpendingSummary?,
-  onCategoryTapped: (CategorySpendingSummary) -> Unit,
-  modifier: Modifier = Modifier
-) {
-  val density = LocalDensity.current
-  val strokeWidthPx = with(density) { 28.dp.toPx() }
-  val slices = remember(categorySummaries) {
-    val totalPct = categorySummaries.sumOf { it.percentageOfTotal.toDouble() }
-    if (totalPct <= 0.0) {
-      emptyList()
-    } else {
-      var angle = -90f
-      categorySummaries.map { cat ->
-        val sweep = ((cat.percentageOfTotal.toFloat() / 100f) * 360f).coerceAtLeast(3f)
-        val slice = DonutSlice(summary = cat, startAngle = angle, sweepAngle = sweep)
-        angle += sweep
-        slice
-      }
-    }
-  }
+        val innerHoleRadius = (radius - strokeWidthPx / 2f - 16f).coerceAtLeast(0f)
+        val outerRingRadius = radius + strokeWidthPx / 2f + 24f
 
-  Box(modifier = modifier.testTag("category_breakdown_donut_chart")) {
-    Canvas(
-      modifier = Modifier
-        .matchParentSize()
-        .pointerInput(slices) {
-          detectTapGestures { offset ->
-            val radius = (minOf(size.width, size.height) - strokeWidthPx) / 2f
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val dx = offset.x - center.x
-            val dy = offset.y - center.y
-            val distance = sqrt(dx * dx + dy * dy)
-            if (distance < radius - strokeWidthPx || distance > radius + strokeWidthPx + 8.dp.toPx()) {
-              return@detectTapGestures
-            }
-
-            // Compose angles grow clockwise from 3 o'clock; slices start at 12 o'clock (-90°).
-            val rawAngle = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
-            val relativeAngle = ((rawAngle + 90f) % 360f + 360f) % 360f
-
-            // Minimum sweeps can push the accumulated angle past 360°, so hit ranges are
-            // compared modulo the circle instead of assuming a single unwrapped lap.
-            slices.forEach { slice ->
-              val rawStart = ((slice.startAngle + 90f) % 360f + 360f) % 360f
-              val rawEnd = rawStart + slice.sweepAngle
-              val normalizedEnd = ((rawEnd % 360f) + 360f) % 360f
-              val isHit = if (rawEnd <= 360f) {
-                relativeAngle >= rawStart && relativeAngle < normalizedEnd
-              } else {
-                relativeAngle >= rawStart || relativeAngle < normalizedEnd
-              }
-              if (isHit) {
-                onCategoryTapped(slice.summary)
-                return@detectTapGestures
-              }
-            }
-          }
+        if (dist < innerHoleRadius) {
+          onClearSelection()
+        } else if (dist <= outerRingRadius && slices.isNotEmpty()) {
+          // Convert atan2 angle (0 = 3 o'clock) to clockwise offset from 12 o'clock (-90 deg)
+          val angleDeg = ((atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat() + 90f + 360f) % 360f
+          val matched = slices.firstOrNull { angleDeg >= it.startAngleDeg && angleDeg < it.endAngleDeg }
+            ?: slices.last()
+          onCategoryTapped(matched.summary)
         }
-    ) {
-      val canvasSize = size.minDimension
-      val radius = (canvasSize - strokeWidthPx) / 2f
-      val center = Offset(size.width / 2f, size.height / 2f)
-      val gap = if (slices.size > 1) 2.5f else 0f
-
-      slices.forEach { slice ->
-        val cat = slice.summary
-        val effectiveSweep = (slice.sweepAngle - gap).coerceAtLeast(1f)
-        val isSelected = selectedCategory?.category?.id == cat.category.id
-        val catColor = parseCategoryColor(cat.category.colorHex)
-
-        val normalizedStartAngle = ((slice.startAngle + 90f) % 360f + 360f) % 360f - 90f
-        drawArc(
-          color = if (selectedCategory == null || isSelected) catColor else catColor.copy(alpha = 0.3f),
-          startAngle = normalizedStartAngle + (gap / 2f),
-          sweepAngle = effectiveSweep,
-          useCenter = false,
-          topLeft = Offset(center.x - radius, center.y - radius),
-          size = Size(radius * 2f, radius * 2f),
-          style = Stroke(
-            width = if (isSelected) strokeWidthPx + 8.dp.toPx() else strokeWidthPx,
-            cap = StrokeCap.Round
-          )
-        )
       }
     }
+  ) {
+    val canvasSize = size.minDimension
+    val radius = (canvasSize - strokeWidthPx) / 2f
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val gap = if (slices.size > 1) 2.5f else 0f
 
-    // Semantics-only overlays keep each slice individually reachable by assistive tech and tests
-    // without stealing touch events from the canvas gesture detector above.
     slices.forEach { slice ->
-      val label = "${slice.summary.category.name}: ${slice.summary.totalHomeAmount.format()}, " +
-        "${slice.summary.percentageOfTotal}% of total"
-      Box(
-        modifier = Modifier
-          .matchParentSize()
-          .semantics(mergeDescendants = true) {
-            contentDescription = label
-            role = Role.Button
-            onClick {
-              onCategoryTapped(slice.summary)
-              true
-            }
-          }
+      val cat = slice.summary
+      val effectiveSweep = (slice.sweepAngleDeg - gap).coerceAtLeast(1f)
+      val isSelected = selectedCategory?.category?.id == cat.category.id
+      val catColor = parseCategoryColor(cat.category.colorHex)
+
+      drawArc(
+        color = if (selectedCategory == null || isSelected) catColor else catColor.copy(alpha = 0.3f),
+        startAngle = -90f + slice.startAngleDeg + (gap / 2f),
+        sweepAngle = effectiveSweep,
+        useCenter = false,
+        topLeft = Offset(center.x - radius, center.y - radius),
+        size = Size(radius * 2f, radius * 2f),
+        style = Stroke(
+          width = if (isSelected) strokeWidthPx + 8f else strokeWidthPx,
+          cap = StrokeCap.Round
+        )
       )
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RankedCategoryBarRow(
   rank: Int,
@@ -530,6 +527,7 @@ private fun RankedCategoryBarRow(
   isHighCost: Boolean,
   onClick: () -> Unit
 ) {
+  val amount = dualAmount(item.totalDestAmount, item.totalHomeAmount)
   val progress = if (maxAmount > BigDecimal.ZERO) {
     (item.totalHomeAmount.amount.toDouble() / maxAmount.toDouble()).toFloat().coerceIn(0.05f, 1f)
   } else 0f
@@ -545,94 +543,121 @@ private fun RankedCategoryBarRow(
 
   Surface(
     shape = PlutoShapes.large,
-    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+    color = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
     border = BorderStroke(
       width = 1.dp,
-      color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+      color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     ),
     modifier = Modifier
       .fillMaxWidth()
       .minimumInteractiveComponentSize()
       .clip(PlutoShapes.large)
+      .semantics {
+        selected = isSelected
+        contentDescription = "${item.category.name}, rank $rank, ${amount.spokenText()}, ${item.percentageOfTotal} percent, ${item.transactionCount} transactions"
+      }
       .clickable(role = Role.Button, onClick = onClick)
+      .testTag("category_bar_${item.category.id}")
   ) {
     Column(modifier = Modifier.padding(12.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          // Rank pill (#1, #2, etc.)
-          Surface(
-            shape = PlutoShapes.small,
-            color = if (rank == 1) categoryColor.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.padding(end = 8.dp)
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale
+        val stackAmount = maxWidth < 310.dp || fontScale >= 1.3f
+
+        val labelSection: @Composable (Modifier) -> Unit = { m ->
+          FlowRow(
+            modifier = m,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
           ) {
-            Text(
-              text = "#$rank",
-              style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-              fontWeight = FontWeight.Bold,
-              color = if (rank == 1) categoryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-          }
-
-          // Category Color Indicator Dot
-          Box(
-            modifier = Modifier
-              .size(10.dp)
-              .clip(CircleShape)
-              .background(categoryColor)
-          )
-
-          Spacer(modifier = Modifier.width(8.dp))
-
-          Text(
-            text = item.category.name,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-          )
-
-          if (isHighCost) {
-            Spacer(modifier = Modifier.width(6.dp))
             Surface(
               shape = PlutoShapes.small,
-              color = MaterialTheme.colorScheme.errorContainer
+              color = if (rank == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
             ) {
               Text(
-                text = "HIGH COST",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                text = "#$rank",
+                style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+                fontWeight = FontWeight.Bold,
+                color = if (rank == 1) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
               )
+            }
+
+            Box(
+              modifier = Modifier
+                .size(10.dp)
+                .align(Alignment.CenterVertically)
+                .clip(CircleShape)
+                .background(categoryColor.copy(alpha = 0.85f))
+            )
+
+            Text(
+              text = item.category.name,
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.align(Alignment.CenterVertically)
+            )
+
+            if (isHighCost) {
+              Surface(
+                shape = PlutoShapes.small,
+                color = MaterialTheme.colorScheme.errorContainer
+              ) {
+                Text(
+                  text = "HIGH COST",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
             }
           }
         }
 
-        // Amount & Percentage
-        Column(horizontalAlignment = Alignment.End) {
-          Text(
-            text = item.totalHomeAmount.format(),
-            style = MaterialTheme.typography.titleSmall.merge(PlutoNumericStyle),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          Text(
-            text = "${item.percentageOfTotal}% • ${item.transactionCount} txn",
-            style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
+        val amountSection: @Composable (Alignment.Horizontal) -> Unit = { align ->
+          Column(horizontalAlignment = align) {
+            Text(
+              text = amount.primary,
+              style = MaterialTheme.typography.titleSmall.merge(PlutoNumericStyle),
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            amount.secondary?.let { secondary ->
+              Text(
+                text = secondary,
+                style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+            Text(
+              text = "${item.percentageOfTotal}% · ${item.transactionCount} txn",
+              style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        }
+
+        if (stackAmount) {
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            labelSection(Modifier.fillMaxWidth())
+            amountSection(Alignment.Start)
+          }
+        } else {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            labelSection(Modifier.weight(1f))
+            amountSection(Alignment.End)
+          }
         }
       }
 

@@ -11,8 +11,8 @@ val BotanicalSecondary = Color(0xFF15805A)        // Botanical Mint positive/sav
 val BotanicalSecondaryContainer = Color(0xFFDCFCE7)
 val BotanicalSecondaryOnContainer = Color(0xFF064E3B)
 
-val HarvestGold = Color(0xFFC88A1E)               // Warm gold for reference balance and caution
-val HarvestGoldContainer = Color(0xFFFEF3C7)      // Layered reference-wallet card surface
+val HarvestGold = Color(0xFFC88A1E)               // Warm Harvest Gold for Reserve & caution
+val HarvestGoldContainer = Color(0xFFFEF3C7)      // Layered Home Reserve card surface
 val HarvestGoldOnContainer = Color(0xFF4A3005)
 
 val TerracottaError = Color(0xFFC8372D)           // Terracotta Crimson outflow / alert
@@ -62,6 +62,33 @@ val EspressoOutlineSubtle = Color(0xFF1E2924)     // Subtle dark divider hairlin
 val DeepEmeraldHeroSurface = Color(0xFF0E342A)
 val DeepEmeraldHeroOnSurface = Color(0xFFECFDF5)
 val DeepEmeraldHeroBorder = Color(0xFF235648)
+
+// Minimal High-Contrast Monochrome Swiss Finance Palette (Home Redesign)
+val SwissCanvasLight = Color(0xFFF5F5F4)
+val SwissSurfaceLight = Color(0xFFFFFFFF)
+val SwissSurfaceElevatedLight = Color(0xFFEBEBEA)
+val SwissInkLight = Color(0xFF111111)
+val SwissOnInkLight = Color(0xFFFAFAFA)
+val SwissInkMutedLight = Color(0xFF52525B)
+val SwissHairlineLight = Color(0xFFE4E4E7)
+val SwissHairlineStrongLight = Color(0xFF18181B)
+val SwissRingTrackLight = Color(0xFFE5E5E5)
+val SwissSignalSafeLight = Color(0xFF15803D)
+val SwissSignalCautionLight = Color(0xFFB45309)
+val SwissSignalDeficitLight = Color(0xFFB91C1C)
+
+val SwissCanvasDark = Color(0xFF09090B)
+val SwissSurfaceDark = Color(0xFF131316)
+val SwissSurfaceElevatedDark = Color(0xFF1C1C21)
+val SwissInkDark = Color(0xFFFAFAFA)
+val SwissOnInkDark = Color(0xFF09090B)
+val SwissInkMutedDark = Color(0xFFA1A1AA)
+val SwissHairlineDark = Color(0xFF27272A)
+val SwissHairlineStrongDark = Color(0xFF3F3F46)
+val SwissRingTrackDark = Color(0xFF27272A)
+val SwissSignalSafeDark = Color(0xFF4ADE80)
+val SwissSignalCautionDark = Color(0xFFFBBF24)
+val SwissSignalDeficitDark = Color(0xFFF87171)
 
 /**
  * Safely parses a persisted hex category color string with [BotanicalSecondary] fallback.

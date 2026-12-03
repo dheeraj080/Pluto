@@ -24,10 +24,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -36,18 +41,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -71,26 +75,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pluto.app.R
 import com.pluto.app.domain.model.Currency
 import com.pluto.app.domain.model.Money
 import com.pluto.app.ui.components.CurrencyBadge
 import com.pluto.app.ui.components.CurrencyRow
+import com.pluto.app.ui.components.PlutoButton
+import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.components.PlutoCard
 import com.pluto.app.ui.components.PrimaryActionButton
 import com.pluto.app.ui.theme.PlutoMotion
 import com.pluto.app.ui.theme.PlutoNumericStyle
-import com.pluto.app.ui.theme.PlutoResponsive
 import com.pluto.app.ui.theme.PlutoShapes
+import com.pluto.app.ui.theme.PlutoSpacing
 import com.pluto.app.ui.theme.plutoHeading
 import com.pluto.app.ui.theme.plutoPressableScale
 import com.pluto.app.ui.theme.rememberPrefersReducedMotion
@@ -107,18 +118,23 @@ fun OnboardingScreen(
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val prefersReducedMotion = rememberPrefersReducedMotion()
 
-  BackHandler(enabled = uiState.currentStep > 1) {
+  BackHandler(enabled = uiState.currentStep > 1 && !uiState.isSubmitting) {
     viewModel.previousStep()
   }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    contentWindowInsets = WindowInsets.safeDrawing,
     topBar = {
       TopAppBar(
         title = {
           // Animated Progress Dots
           Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .semantics {
+                contentDescription = "Step ${uiState.currentStep} of ${uiState.totalSteps}"
+              },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
           ) {
@@ -159,7 +175,8 @@ fun OnboardingScreen(
         navigationIcon = {
           if (uiState.currentStep > 1) {
             IconButton(
-              onClick = { viewModel.previousStep() },
+              onClick = { if (!uiState.isSubmitting) viewModel.previousStep() },
+              enabled = !uiState.isSubmitting,
               modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .testTag("onboarding_back_button")
@@ -205,6 +222,8 @@ fun OnboardingScreen(
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding)
+        .navigationBarsPadding()
+        .imePadding()
     ) { step ->
       Box(
         modifier = Modifier.fillMaxSize(),
@@ -218,7 +237,7 @@ fun OnboardingScreen(
           when (step) {
             1 -> WelcomeStep(onGetStarted = { viewModel.nextStep() })
             2 -> CurrencySelectionStep(
-              stepTitle = "What's your reference currency?",
+              stepTitle = "What's your home currency?",
               stepSubtitle = "We'll use this reference currency to calculate your overall spending, monthly budgets, and accounting totals.",
               selectedCurrency = uiState.homeCurrency,
               searchQuery = uiState.searchQuery,
@@ -233,7 +252,7 @@ fun OnboardingScreen(
               continueButtonTestTag = "onboarding_continue_button"
             )
             3 -> CurrencySelectionStep(
-              stepTitle = "Which currency do you spend in?",
+              stepTitle = "Where are you spending?",
               stepSubtitle = "Select your local spending currency. Expenses will be logged in this currency and converted live to ${uiState.homeCurrency.code}.",
               selectedCurrency = uiState.destinationCurrency,
               searchQuery = uiState.searchQuery,
@@ -242,7 +261,7 @@ fun OnboardingScreen(
               onSearchChange = viewModel::onSearchQueryChanged,
               onCurrencySelected = viewModel::onDestinationCurrencySelected,
               onContinue = { viewModel.nextStep() },
-              continueButtonText = "Use ${uiState.destinationCurrency.code} (${uiState.destinationCurrency.symbol}) as primary currency",
+              continueButtonText = "Set ${uiState.destinationCurrency.code} (${uiState.destinationCurrency.symbol}) as Local Currency",
               searchTestTag = "onboarding_destination_currency_search",
               listTestTag = "onboarding_destination_currency_list",
               continueButtonTestTag = "onboarding_destination_continue_button"
@@ -250,13 +269,8 @@ fun OnboardingScreen(
             4 -> ReadyStep(
               uiState = uiState,
               onSwapCurrencies = viewModel::onSwapCurrencies,
-              onTermNameChanged = viewModel::onTermNameChanged,
-              onAllowanceChanged = viewModel::onSemesterAllowanceChanged,
-              onTuitionChanged = viewModel::onTuitionAndFixedChanged,
-              onTermDaysChanged = viewModel::onTermDaysChanged,
               onDailyCapChanged = viewModel::onDailyCapChanged,
               onMonthlyCapChanged = viewModel::onMonthlyCapChanged,
-              onTripBudgetChanged = viewModel::onTripBudgetChanged,
               onComplete = {
                 viewModel.completeOnboarding(onSuccess = onOnboardingFinished)
               }
@@ -273,29 +287,24 @@ private fun WelcomeStep(
   onGetStarted: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  BoxWithConstraints(
-    modifier = modifier.fillMaxSize()
-  ) {
-    val isShortHeight = maxHeight < PlutoResponsive.ShortHeight
-    val heroHeight = if (isShortHeight) 120.dp else 190.dp
-    val sectionSpacing = if (isShortHeight) 16.dp else 28.dp
-    val copySpacing = if (isShortHeight) 10.dp else 16.dp
-    val featureSpacing = if (isShortHeight) 16.dp else 32.dp
+  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val compactHeight = maxHeight < 580.dp
+    val heroHeight = if (compactHeight) 140.dp else 190.dp
 
     Column(
       modifier = Modifier
         .fillMaxSize()
-        .padding(horizontal = 24.dp, vertical = if (isShortHeight) 12.dp else 20.dp)
+        .verticalScroll(rememberScrollState())
+        .heightIn(min = maxHeight)
+        .padding(horizontal = 24.dp, vertical = 20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.SpaceBetween
     ) {
-      // Only the copy scrolls; the CTA stays pinned to the bottom of the available height.
       Column(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth()
-          .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth()
       ) {
-        Spacer(modifier = Modifier.height(if (isShortHeight) 8.dp else 16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Image(
           painter = painterResource(id = R.drawable.img_onboarding_hero),
@@ -313,7 +322,7 @@ private fun WelcomeStep(
             .testTag("onboarding_hero_image")
         )
 
-        Spacer(modifier = Modifier.height(sectionSpacing))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Text(
           text = "Your money, wherever life takes you.",
@@ -324,28 +333,28 @@ private fun WelcomeStep(
           modifier = Modifier.plutoHeading()
         )
 
-        Spacer(modifier = Modifier.height(copySpacing))
+        Spacer(modifier = Modifier.height(12.dp))
 
         Text(
           text = "Track expenses, convert currencies in real-time, and understand your spending across countries with ease.",
           style = MaterialTheme.typography.bodyLarge,
           textAlign = TextAlign.Center,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          lineHeight = 24.sp
+          color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(featureSpacing))
+        Spacer(modifier = Modifier.height(24.dp))
 
         // Feature highlights
         Surface(
           shape = PlutoShapes.large,
           color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
             FeatureHighlightRow(
               icon = Icons.Rounded.Public,
-              text = "Dual-currency tracking: reference and primary currencies"
+              text = "Dual-currency tracking: home and destination"
             )
             Spacer(modifier = Modifier.height(12.dp))
             FeatureHighlightRow(
@@ -356,7 +365,7 @@ private fun WelcomeStep(
         }
       }
 
-      Spacer(modifier = Modifier.height(if (isShortHeight) 8.dp else 16.dp))
+      Spacer(modifier = Modifier.height(20.dp))
 
       PrimaryActionButton(
         text = "Get Started",
@@ -376,7 +385,7 @@ private fun FeatureHighlightRow(
     Icon(
       imageVector = icon,
       contentDescription = null,
-      tint = MaterialTheme.colorScheme.primary,
+      tint = MaterialTheme.colorScheme.onSurface,
       modifier = Modifier.size(20.dp)
     )
     Spacer(modifier = Modifier.width(12.dp))
@@ -426,9 +435,9 @@ private fun CurrencySelectionStep(
       color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(12.dp))
 
-    // Quick pick chips for popular spending currencies
+    // Quick pick chips for popular currencies
     LazyRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       contentPadding = PaddingValues(bottom = 8.dp)
@@ -442,9 +451,23 @@ private fun CurrencySelectionStep(
             Text("${currency.flagEmoji} ${currency.code}")
           },
           colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-          )
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurface
+          ),
+          border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = isSelected,
+            borderColor = MaterialTheme.colorScheme.outline,
+            selectedBorderColor = MaterialTheme.colorScheme.primary,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.dp
+          ),
+          modifier = Modifier
+            .heightIn(min = 48.dp)
+            .minimumInteractiveComponentSize()
+            .testTag("onboarding_quick_chip_${currency.code.lowercase()}")
         )
       }
     }
@@ -459,29 +482,71 @@ private fun CurrencySelectionStep(
       leadingIcon = {
         Icon(
           imageVector = Icons.Rounded.Search,
-          contentDescription = "Search"
+          contentDescription = null
         )
       },
+      trailingIcon = {
+        if (searchQuery.isNotEmpty()) {
+          IconButton(
+            onClick = { onSearchChange("") },
+            modifier = Modifier.minimumInteractiveComponentSize()
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = "Clear search"
+            )
+          }
+        }
+      },
+      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
       singleLine = true,
       shape = PlutoShapes.medium
     )
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    LazyColumn(
-      modifier = Modifier
-        .weight(1f)
-        .testTag(listTestTag),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-      contentPadding = PaddingValues(vertical = 4.dp)
-    ) {
-      items(currencies, key = { it.code }) { currency ->
-        CurrencyRow(
-          currency = currency,
-          isSelected = currency == selectedCurrency,
-          onClick = { onCurrencySelected(currency) },
-          testTag = "currency_row_${currency.code.lowercase()}"
-        )
+    if (currencies.isEmpty()) {
+      Box(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth(),
+        contentAlignment = Alignment.Center
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(PlutoSpacing.md),
+          modifier = Modifier.padding(PlutoSpacing.xl)
+        ) {
+          Text(
+            text = "No currencies match \"$searchQuery\"",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+          )
+          PlutoButton(
+            text = "Clear Search",
+            onClick = { onSearchChange("") },
+            variant = PlutoButtonVariant.OUTLINED,
+            testTag = "onboarding_clear_search_button"
+          )
+        }
+      }
+    } else {
+      LazyColumn(
+        modifier = Modifier
+          .weight(1f)
+          .testTag(listTestTag),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 4.dp)
+      ) {
+        items(currencies, key = { it.code }) { currency ->
+          CurrencyRow(
+            currency = currency,
+            isSelected = currency == selectedCurrency,
+            onClick = { onCurrencySelected(currency) },
+            testTag = "currency_row_${currency.code.lowercase()}"
+          )
+        }
       }
     }
 
@@ -515,13 +580,8 @@ private fun formatOnboardingCap(amount: BigDecimal?): String {
 private fun ReadyStep(
   uiState: OnboardingUiState,
   onSwapCurrencies: () -> Unit,
-  onTermNameChanged: (String) -> Unit = {},
-  onAllowanceChanged: (BigDecimal) -> Unit = {},
-  onTuitionChanged: (BigDecimal) -> Unit = {},
-  onTermDaysChanged: (Int) -> Unit = {},
   onDailyCapChanged: (BigDecimal?) -> Unit = {},
   onMonthlyCapChanged: (BigDecimal?) -> Unit = {},
-  onTripBudgetChanged: (BigDecimal) -> Unit = {},
   onComplete: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -533,28 +593,30 @@ private fun ReadyStep(
   LazyColumn(
     modifier = modifier
       .fillMaxSize()
-      .padding(horizontal = 24.dp, vertical = 20.dp),
+      .testTag("onboarding_ready_list"),
+    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.SpaceBetween
+    verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
     item {
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth()
       ) {
-        Box(
-          modifier = Modifier
-            .size(80.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
-          contentAlignment = Alignment.Center
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.size(80.dp)
         ) {
-          Icon(
-            imageVector = Icons.Rounded.Verified,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(44.dp)
-          )
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.Verified,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(40.dp)
+            )
+          }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -574,6 +636,7 @@ private fun ReadyStep(
           text = "Universal Multi-Currency Expense Tracker",
           style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.SemiBold,
+          textAlign = TextAlign.Center,
           color = MaterialTheme.colorScheme.primary
         )
 
@@ -588,29 +651,30 @@ private fun ReadyStep(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            // Reference Currency Row
+            // Home Currency Row
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically
             ) {
-              Box(
-                modifier = Modifier
-                  .size(34.dp)
-                  .clip(CircleShape)
-                  .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.size(34.dp)
               ) {
-                Icon(
-                  imageVector = Icons.Rounded.Home,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(18.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.Home,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                  )
+                }
               }
               Spacer(modifier = Modifier.width(10.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Reference Currency",
+                  text = "Home Reference Currency",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -637,12 +701,13 @@ private fun ReadyStep(
                 modifier = Modifier
                   .minimumInteractiveComponentSize()
                   .plutoPressableScale(
-                    enabled = true,
+                    enabled = !uiState.isSubmitting,
                     pressedScale = PlutoMotion.PressScale,
                     interactionSource = swapInteraction
                   )
                   .clip(CircleShape)
                   .clickable(
+                    enabled = !uiState.isSubmitting,
                     interactionSource = swapInteraction,
                     indication = androidx.compose.material3.ripple(),
                     role = Role.Button
@@ -675,24 +740,25 @@ private fun ReadyStep(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically
             ) {
-              Box(
-                modifier = Modifier
-                  .size(34.dp)
-                  .clip(CircleShape)
-                  .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.size(34.dp)
               ) {
-                Icon(
-                  imageVector = Icons.Rounded.FlightTakeoff,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.secondary,
-                  modifier = Modifier.size(18.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.FlightTakeoff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                  )
+                }
               }
               Spacer(modifier = Modifier.width(10.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Primary Spending Currency",
+                  text = "Destination / Local Currency",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -709,11 +775,12 @@ private fun ReadyStep(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Universal Monthly & Daily Spending Caps Setup (20dp outer = 14dp padding + 6dp inner radius)
+        // Universal Monthly & Daily Spending Caps Setup
         PlutoCard(
           modifier = Modifier.fillMaxWidth(),
           shape = PlutoShapes.extraLarge,
-          containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+          containerColor = MaterialTheme.colorScheme.surface,
+          borderColor = MaterialTheme.colorScheme.outline
         ) {
           Column(
             modifier = Modifier.padding(14.dp),
@@ -723,44 +790,67 @@ private fun ReadyStep(
               text = "Spending Caps & Safe-to-Spend",
               style = MaterialTheme.typography.titleSmall,
               fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.primary
+              color = MaterialTheme.colorScheme.onSurface
             )
 
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              OutlinedTextField(
-                value = monthlyCapInput,
-                onValueChange = { str ->
-                  val sanitized = sanitizeOnboardingDecimal(str)
-                  monthlyCapInput = sanitized
-                  onMonthlyCapChanged(sanitized.toBigDecimalOrNull())
-                },
-                label = { Text("Monthly (${homeCurrency.code})") },
-                textStyle = MaterialTheme.typography.bodyLarge.merge(PlutoNumericStyle),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("onboarding_monthly_cap_input"),
-                singleLine = true
-              )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+              val stackCaps = maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.35f
 
-              OutlinedTextField(
-                value = dailyCapInput,
-                onValueChange = { str ->
-                  val sanitized = sanitizeOnboardingDecimal(str)
-                  dailyCapInput = sanitized
-                  onDailyCapChanged(sanitized.toBigDecimalOrNull())
-                },
-                label = { Text("Daily (${homeCurrency.code})") },
-                textStyle = MaterialTheme.typography.bodyLarge.merge(PlutoNumericStyle),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("onboarding_daily_cap_input"),
-                singleLine = true
-              )
+              val monthlyField: @Composable (Modifier) -> Unit = { m ->
+                OutlinedTextField(
+                  value = monthlyCapInput,
+                  onValueChange = { str ->
+                    val sanitized = sanitizeOnboardingDecimal(str)
+                    monthlyCapInput = sanitized
+                    onMonthlyCapChanged(sanitized.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO })
+                  },
+                  label = { Text("Monthly (${homeCurrency.code})") },
+                  textStyle = MaterialTheme.typography.bodyLarge.merge(PlutoNumericStyle),
+                  keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Next
+                  ),
+                  modifier = m.testTag("onboarding_monthly_cap_input"),
+                  singleLine = true
+                )
+              }
+
+              val dailyField: @Composable (Modifier) -> Unit = { m ->
+                OutlinedTextField(
+                  value = dailyCapInput,
+                  onValueChange = { str ->
+                    val sanitized = sanitizeOnboardingDecimal(str)
+                    dailyCapInput = sanitized
+                    onDailyCapChanged(sanitized.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO })
+                  },
+                  label = { Text("Daily (${homeCurrency.code})") },
+                  textStyle = MaterialTheme.typography.bodyLarge.merge(PlutoNumericStyle),
+                  keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Done
+                  ),
+                  modifier = m.testTag("onboarding_daily_cap_input"),
+                  singleLine = true
+                )
+              }
+
+              if (stackCaps) {
+                Column(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  monthlyField(Modifier.fillMaxWidth())
+                  dailyField(Modifier.fillMaxWidth())
+                }
+              } else {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  monthlyField(Modifier.weight(1f))
+                  dailyField(Modifier.weight(1f))
+                }
+              }
             }
 
             val estimatedDaily: BigDecimal = uiState.dailySpendingCap
@@ -769,7 +859,8 @@ private fun ReadyStep(
 
             Surface(
               shape = PlutoShapes.small,
-              color = MaterialTheme.colorScheme.surface,
+              color = MaterialTheme.colorScheme.surfaceVariant,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               modifier = Modifier.fillMaxWidth()
             ) {
               Row(
@@ -777,7 +868,7 @@ private fun ReadyStep(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
               ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                   Text(
                     text = "Daily Safe-to-Spend Target",
                     style = MaterialTheme.typography.labelSmall,
@@ -790,6 +881,7 @@ private fun ReadyStep(
                     color = MaterialTheme.colorScheme.primary
                   )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                   text = "Adjustable anytime",
                   style = MaterialTheme.typography.labelSmall,
@@ -799,14 +891,34 @@ private fun ReadyStep(
             }
           }
         }
+      }
+    }
 
-        Spacer(modifier = Modifier.height(24.dp))
+    if (uiState.errorMessage != null) {
+      item {
+        Surface(
+          shape = PlutoShapes.medium,
+          color = MaterialTheme.colorScheme.errorContainer,
+          modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("onboarding_error_banner")
+        ) {
+          Text(
+            text = uiState.errorMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(12.dp)
+          )
+        }
       }
     }
 
     item {
       PrimaryActionButton(
-        text = "Start Tracking",
+        text = if (uiState.isSubmitting) "Saving Preferences..." else "Start Tracking",
+        enabled = !uiState.isSubmitting,
+        isLoading = uiState.isSubmitting,
         onClick = onComplete,
         testTag = "onboarding_start_tracking_button"
       )

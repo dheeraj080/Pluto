@@ -10,8 +10,7 @@ enum class DashboardPeriod(val label: String) {
   TODAY("Today"),
   THIS_WEEK("This Week"),
   THIS_MONTH("This Month"),
-  ACADEMIC_TERM("Semester"),
-  CURRENT_TRIP("Cycle");
+  CUSTOM_CYCLE("Custom Cycle");
 
   fun getBounds(customStart: Long? = null, customEnd: Long? = null): Pair<Long, Long> {
     val now = Calendar.getInstance()
@@ -51,14 +50,9 @@ enum class DashboardPeriod(val label: String) {
         }
         Pair(start.timeInMillis, now.timeInMillis + 86400000L)
       }
-      ACADEMIC_TERM -> {
+      CUSTOM_CYCLE -> {
         val start = customStart ?: (now.timeInMillis - (14L * 86400000L))
-        val end = customEnd ?: (now.timeInMillis + (90L * 86400000L))
-        Pair(start, end)
-      }
-      CURRENT_TRIP -> {
-        val start = customStart ?: now.timeInMillis
-        val end = customEnd ?: (now.timeInMillis + (14L * 86400000L))
+        val end = customEnd ?: (now.timeInMillis + (30L * 86400000L))
         Pair(start, end)
       }
     }
@@ -66,7 +60,7 @@ enum class DashboardPeriod(val label: String) {
 }
 
 /**
- * Pace assessment of student allowance burn rate.
+ * Pace assessment of budget cycle burn rate.
  */
 enum class RunwayPaceStatus(val label: String) {
   ON_TRACK("On Pace"),
@@ -75,19 +69,19 @@ enum class RunwayPaceStatus(val label: String) {
 }
 
 /**
- * Comprehensive semester allowance runway telemetry for international students.
+ * Comprehensive budget cycle runway telemetry across a custom date horizon.
  */
-data class TermRunwaySummary(
-  val termName: String,
+data class CycleRunwaySummary(
+  val cycleName: String,
   val daysRemaining: Int,
   val totalDays: Int,
   val percentPassed: Float,
-  val totalAllowanceHome: Money,
-  val totalAllowanceDest: Money? = null,
+  val totalBudgetHome: Money,
+  val totalBudgetDest: Money? = null,
   val committedFixedHome: Money,
   val committedFixedDest: Money? = null,
-  val termSpentHome: Money,
-  val termSpentDest: Money? = null,
+  val cycleSpentHome: Money,
+  val cycleSpentDest: Money? = null,
   val remainingDiscretionaryHome: Money,
   val remainingDiscretionaryDest: Money? = null,
   val dailyRunwaySafeToSpendHome: Money,
@@ -99,7 +93,7 @@ data class TermRunwaySummary(
 
 /**
  * Category spending breakdown item for the dashboard.
- * Supports dual-currency presentation (primary spending total, reference snapshot total).
+ * Supports dual-currency presentation (Primary: Destination / Current country, Secondary: Home country).
  */
 data class CategorySpendingSummary(
   val category: Category,
@@ -115,7 +109,7 @@ data class CategorySpendingSummary(
 
 /**
  * Currency spending breakdown item for the dashboard.
- * Preserves separation of original currency and reference currency equivalent.
+ * Preserves separation of original currency and home currency equivalent.
  */
 data class CurrencySpendingSummary(
   val currency: Currency,
@@ -133,8 +127,8 @@ enum class UnifiedTransactionType {
 /**
  * Unified timeline activity entry for the recent ledger feed.
  * Adheres to rule:
- * 1. primaryAmountFormatted: currency actually spent/received (expenses, transfers, or deposits)
- * 2. secondaryAmountFormatted: immutable home-currency snapshot or converted home equivalent
+ * 1. primaryAmountFormatted: Current Country (Destination Currency)
+ * 2. secondaryAmountFormatted: Home Country (Home Currency)
  */
 data class UnifiedTransactionItem(
   val id: String,
@@ -150,7 +144,7 @@ data class UnifiedTransactionItem(
 
 /**
  * Daily spend entry for the 30-day spending trend visualization.
- * Supports dual-currency presentation (primary spending total, reference snapshot total).
+ * Supports dual-currency presentation (Primary: Destination / Current country, Secondary: Home country).
  */
 data class DailySpendPoint(
   val timestamp: Long,
@@ -163,8 +157,8 @@ data class DailySpendPoint(
 
 /**
  * Aggregated domain model for the Dashboard supporting Dual-Currency:
- * 1. Primary: Amount spent in the currency actually paid
- * 2. Secondary: Immutable home-currency snapshot recorded with the transaction
+ * 1. Primary: Local / Destination Currency
+ * 2. Secondary: Home Reference Currency
  */
 data class DashboardSummary(
   val period: DashboardPeriod,
@@ -192,7 +186,6 @@ data class DashboardSummary(
   val monthlySpendingCapDest: Money? = null,
   val dailyCapProgress: Float? = null,
   val monthlyCapProgress: Float? = null,
-  // Safe-to-spend and cash-flow metrics (primary amount, reference equivalent)
   val safeToSpendTodayHome: Money = Money.zero(homeCurrency),
   val safeToSpendTodayDest: Money? = null,
   val warningThresholdHome: Money? = null,
@@ -203,7 +196,6 @@ data class DashboardSummary(
   val netCashFlowHome: Money = Money.zero(homeCurrency),
   val netCashFlowDest: Money? = null,
   val unifiedRecentTransactions: List<UnifiedTransactionItem> = emptyList(),
-  // 30-Day Spending Trend Telemetry (Recharts-style curve & analytics)
   val thirtyDaySpendingTrend: List<DailySpendPoint> = emptyList(),
   val thirtyDayTotalHome: Money = Money.zero(homeCurrency),
   val thirtyDayTotalDest: Money? = null,
@@ -211,12 +203,10 @@ data class DashboardSummary(
   val thirtyDayDailyAvgDest: Money? = null,
   val thirtyDayPeakDay: DailySpendPoint? = null,
   val thirtyDayTrendPercentage: Double? = null,
-  val userPersona: UserPersona = UserPersona.INTERNATIONAL_STUDENT,
-  val termRunwaySummary: TermRunwaySummary? = null,
+  val dashboardPreset: DashboardPreset = DashboardPreset.MONTHLY,
+  val cycleRunwaySummary: CycleRunwaySummary? = null,
   val unvaluedIncomeCurrencies: List<Currency> = emptyList(),
-  val unvaluedTodayIncomeCurrencies: List<Currency> = emptyList(),
-  /** Former home currencies excluded from selected-period totals because no current market rate was supplied. */
-  val unconvertibleHomeCurrencies: List<Currency> = emptyList()
+  val unvaluedTodayIncomeCurrencies: List<Currency> = emptyList()
 ) {
   val isDailyBudgetExceeded: Boolean
     get() = safeToSpendTodayHome.amount < BigDecimal.ZERO || (dailyCapProgress != null && dailyCapProgress >= 1f)
@@ -227,5 +217,3 @@ data class DashboardSummary(
   val isWarningActive: Boolean
     get() = isDailyBudgetExceeded || isBelowWarningThreshold
 }
-
-

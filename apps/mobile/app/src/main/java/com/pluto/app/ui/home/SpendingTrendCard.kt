@@ -6,7 +6,10 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,33 +37,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pluto.app.domain.model.DailySpendPoint
 import com.pluto.app.domain.model.DashboardSummary
 import com.pluto.app.ui.components.PlutoCard
+import com.pluto.app.ui.components.dualAmount
 import com.pluto.app.ui.theme.PlutoNumericStyle
-import com.pluto.app.ui.theme.PlutoResponsive
 import com.pluto.app.ui.theme.PlutoShapes
-import com.pluto.app.ui.theme.useLargeFontLayout
+import com.pluto.app.ui.theme.plutoHeading
 import java.math.BigDecimal
 import kotlin.math.roundToInt
 
 /**
  * Visual 30-Day Spending Trend Line Component.
  *
- * Implements Recharts-style interactive data visualization in Jetpack Compose:
+ * Implements interactive data visualization in Jetpack Compose:
  * - Smooth Monotone Cubic Bézier Curve with Gradient Area Fill
- * - Dual-currency presentation (primary currency, secondary reference currency)
+ * - Dual-Currency presentation (Primary: Destination/Trip country, Secondary: Home country)
  * - Interactive Touch Scrubber with real-time inspection tooltip
  * - Daily Average benchmark dashed guideline
  * - 30-Day telemetry insights (Total, Daily Average, Peak Day, Trend %)
@@ -73,13 +77,25 @@ fun SpendingTrendCard(
   val trendPoints = summary.thirtyDaySpendingTrend
   val hasData = trendPoints.any { it.amountHome.amount > BigDecimal.ZERO }
 
-  // Interactive scrubber state: index of the inspected day (null if not currently touching)
   var selectedIndex by remember { mutableStateOf<Int?>(null) }
   val activePoint = selectedIndex?.let { trendPoints.getOrNull(it) }
+
+  val chartAccessibilitySummary = remember(summary, trendPoints, activePoint) {
+    val total = dualAmount(summary.thirtyDayTotalDest, summary.thirtyDayTotalHome)
+    val avg = dualAmount(summary.thirtyDayDailyAvgDest, summary.thirtyDayDailyAvgHome)
+    val peakStr = summary.thirtyDayPeakDay?.let {
+      "${it.dayLabel} at ${dualAmount(it.amountDest, it.amountHome).spokenText()}"
+    } ?: "none"
+    val activeStr = activePoint?.let {
+      " Inspecting ${it.fullDateLabel}: ${dualAmount(it.amountDest, it.amountHome).spokenText()}."
+    }.orEmpty()
+    "30-day spending trend chart. 30-day total ${total.spokenText()}, daily average ${avg.spokenText()}, peak day $peakStr.$activeStr"
+  }
 
   PlutoCard(
     modifier = modifier.fillMaxWidth(),
     shape = PlutoShapes.extraLarge,
+    borderColor = MaterialTheme.colorScheme.outline,
     testTag = "spending_trend_card"
   ) {
     Column(
@@ -102,6 +118,9 @@ fun SpendingTrendCard(
         modifier = Modifier
           .fillMaxWidth()
           .height(190.dp)
+          .semantics {
+            contentDescription = chartAccessibilitySummary
+          }
           .testTag("trend_line_chart_container")
       ) {
         if (trendPoints.isNotEmpty()) {
@@ -123,7 +142,9 @@ fun SpendingTrendCard(
           }
         } else {
           Box(
-            modifier = Modifier.fillMaxWidth().height(190.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(190.dp),
             contentAlignment = Alignment.Center
           ) {
             Text(
@@ -137,7 +158,7 @@ fun SpendingTrendCard(
 
       Spacer(modifier = Modifier.height(8.dp))
 
-      // 4. X-Axis Time Markers (5 evenly spaced date labels)
+      // 4. X-Axis Time Markers
       if (trendPoints.size >= 5) {
         TrendXAxisLabels(points = trendPoints)
       }
@@ -173,135 +194,81 @@ fun SpendingTrendCard(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrendCardHeader(
   summary: DashboardSummary,
   activePoint: DailySpendPoint?,
   modifier: Modifier = Modifier
 ) {
-  val largeFontLayout = useLargeFontLayout()
-  val hasDestTotal = summary.thirtyDayTotalDest != null
-  val primaryTotal = if (hasDestTotal) {
-    summary.thirtyDayTotalDest!!.formatWithCode()
-  } else {
-    summary.thirtyDayTotalHome.formatWithCode()
-  }
-  val referenceTotal = summary.thirtyDayTotalHome.formatWithCode()
-
-  if (largeFontLayout) {
-    // Reflow: the total gets its own row rather than competing with the title.
-    Column(
-      modifier = modifier.fillMaxWidth(),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      TrendCardTitleBlock(
-        activePoint = activePoint,
-        modifier = Modifier.fillMaxWidth()
-      )
-      TrendCardTotalBlock(
-        primaryTotal = primaryTotal,
-        referenceTotal = referenceTotal,
-        hasDestTotal = hasDestTotal,
-        largeFontLayout = true,
-        modifier = Modifier.fillMaxWidth()
-      )
-    }
-  } else {
-    Row(
-      modifier = modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      TrendCardTitleBlock(
-        activePoint = activePoint,
-        modifier = Modifier.weight(1f, fill = false)
-      )
-      TrendCardTotalBlock(
-        primaryTotal = primaryTotal,
-        referenceTotal = referenceTotal,
-        hasDestTotal = hasDestTotal,
-        largeFontLayout = false,
-        modifier = Modifier.weight(PlutoResponsive.AmountColumnWidthFraction, fill = false)
-      )
-    }
-  }
-}
-
-@Composable
-private fun TrendCardTitleBlock(
-  activePoint: DailySpendPoint?,
-  modifier: Modifier = Modifier
-) {
-  val largeFontLayout = useLargeFontLayout()
-  Row(
-    modifier = modifier,
-    verticalAlignment = Alignment.CenterVertically
+  FlowRow(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalArrangement = Arrangement.spacedBy(8.dp)
   ) {
-    Surface(
-      shape = CircleShape,
-      color = MaterialTheme.colorScheme.primaryContainer,
-      modifier = Modifier.size(36.dp)
+    // Left: Icon + Title
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.padding(end = 10.dp)
     ) {
-      Box(contentAlignment = Alignment.Center) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Rounded.ShowChart,
-          contentDescription = "Spending Trend Chart",
-          tint = MaterialTheme.colorScheme.onPrimaryContainer,
-          modifier = Modifier.size(20.dp)
+      Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.size(36.dp)
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ShowChart,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(10.dp))
+
+      Column {
+        Text(
+          text = "30-DAY VELOCITY",
+          style = MaterialTheme.typography.labelSmall,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp),
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+          text = "30-Day Spending Pattern",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.plutoHeading()
+        )
+        Text(
+          text = if (activePoint != null) "Scrubbing ${activePoint.dayLabel}" else "Daily expenditure pattern",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
     }
 
-    Spacer(modifier = Modifier.width(10.dp))
+    // Right: Dual-Currency 30-Day Total
+    Column(horizontalAlignment = Alignment.End) {
+      val total = dualAmount(summary.thirtyDayTotalDest, summary.thirtyDayTotalHome)
 
-    Column {
       Text(
-        text = "30-Day Spending Pattern",
-        style = MaterialTheme.typography.titleMedium,
+        text = total.primary,
+        style = MaterialTheme.typography.titleMedium.merge(PlutoNumericStyle),
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = if (largeFontLayout) 2 else 1,
-        overflow = TextOverflow.Ellipsis
+        color = MaterialTheme.colorScheme.primary
       )
-      Text(
-        text = if (activePoint != null) "Scrubbing ${activePoint.dayLabel}" else "Daily expenditure pattern",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-    }
-  }
-}
-
-@Composable
-private fun TrendCardTotalBlock(
-  primaryTotal: String,
-  referenceTotal: String,
-  hasDestTotal: Boolean,
-  largeFontLayout: Boolean,
-  modifier: Modifier = Modifier
-) {
-  Column(
-    horizontalAlignment = if (largeFontLayout) Alignment.Start else Alignment.End,
-    modifier = modifier
-  ) {
-    Text(
-      text = primaryTotal,
-      style = MaterialTheme.typography.titleMedium.merge(PlutoNumericStyle),
-      fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.primary,
-      maxLines = if (largeFontLayout) 2 else 1,
-      overflow = TextOverflow.Ellipsis
-    )
-    if (hasDestTotal) {
-      Text(
-        text = referenceTotal,
-        style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
+      total.secondary?.let { secondary ->
+        Text(
+          text = secondary,
+          style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
     }
   }
 }
@@ -311,29 +278,14 @@ private fun TrendTelemetryBar(
   summary: DashboardSummary,
   modifier: Modifier = Modifier
 ) {
-  val largeFontLayout = useLargeFontLayout()
-
-  // 1. Daily Average values
-  val hasAvgDest = summary.thirtyDayDailyAvgDest != null
-  val avgDest = if (hasAvgDest) {
-    summary.thirtyDayDailyAvgDest!!.formatWithCode()
-  } else {
-    summary.thirtyDayDailyAvgHome.formatWithCode()
-  }
-  val avgSub = if (hasAvgDest) {
-    summary.thirtyDayDailyAvgHome.formatWithCode()
-  } else {
-    null
-  }
-
-  // 2. Peak Day values
+  val avg = dualAmount(summary.thirtyDayDailyAvgDest, summary.thirtyDayDailyAvgHome)
   val peak = summary.thirtyDayPeakDay
-  val peakVal = peak?.let {
-    (it.amountDest ?: it.amountHome).formatWithCode()
-  } ?: "None"
-  val peakSub = peak?.dayLabel
+  val peakAmount = peak?.let { dualAmount(it.amountDest, it.amountHome) }
+  val peakVal = peakAmount?.primary ?: "None"
+  val peakSub = peak?.let { point ->
+    listOfNotNull(point.dayLabel, peakAmount?.secondary).joinToString(" · ")
+  }
 
-  // 3. Trend % values
   val trendPct = summary.thirtyDayTrendPercentage
   val (trendText, trendColor, trendIcon) = when {
     trendPct == null -> Triple("Baseline", MaterialTheme.colorScheme.onSurfaceVariant, Icons.AutoMirrored.Rounded.TrendingFlat)
@@ -342,81 +294,85 @@ private fun TrendTelemetryBar(
     else -> Triple("Stable", MaterialTheme.colorScheme.secondary, Icons.AutoMirrored.Rounded.TrendingFlat)
   }
 
-  if (largeFontLayout) {
-    // Reflow: each metric fills its own row so long currency values stay readable.
-    Column(
-      modifier = modifier.fillMaxWidth(),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      TelemetryMetricPill(
-        label = "Daily Avg",
-        value = avgDest,
-        subValue = avgSub,
-        modifier = Modifier.fillMaxWidth()
-      )
-      TelemetryMetricPill(
-        label = "Peak Day",
-        value = peakVal,
-        subValue = peakSub,
-        modifier = Modifier.fillMaxWidth()
-      )
-      TrendTelemetryPill(
-        trendText = trendText,
-        trendColor = trendColor,
-        trendIcon = trendIcon,
-        modifier = Modifier.fillMaxWidth()
-      )
-    }
-  } else {
-    Row(
-      modifier = modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      TelemetryMetricPill(
-        label = "Daily Avg",
-        value = avgDest,
-        subValue = avgSub,
-        modifier = Modifier.weight(1f)
-      )
-      TelemetryMetricPill(
-        label = "Peak Day",
-        value = peakVal,
-        subValue = peakSub,
-        modifier = Modifier.weight(1f)
-      )
-      TrendTelemetryPill(
-        trendText = trendText,
-        trendColor = trendColor,
-        trendIcon = trendIcon,
-        modifier = Modifier.weight(1f)
-      )
+  BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    val fontScale = LocalDensity.current.fontScale
+    val stackPills = maxWidth < 330.dp || fontScale >= 1.35f
+
+    if (stackPills) {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        TelemetryMetricPill(
+          label = "Daily Avg",
+          value = avg.primary,
+          subValue = avg.secondary,
+          modifier = Modifier.fillMaxWidth()
+        )
+        TelemetryMetricPill(
+          label = "Peak Day",
+          value = peakVal,
+          subValue = peakSub,
+          modifier = Modifier.fillMaxWidth()
+        )
+        TrendDirectionPill(
+          trendText = trendText,
+          trendColor = trendColor,
+          trendIcon = trendIcon,
+          modifier = Modifier.fillMaxWidth()
+        )
+      }
+    } else {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        TelemetryMetricPill(
+          label = "Daily Avg",
+          value = avg.primary,
+          subValue = avg.secondary,
+          modifier = Modifier.weight(1f)
+        )
+        TelemetryMetricPill(
+          label = "Peak Day",
+          value = peakVal,
+          subValue = peakSub,
+          modifier = Modifier.weight(1f)
+        )
+        TrendDirectionPill(
+          trendText = trendText,
+          trendColor = trendColor,
+          trendIcon = trendIcon,
+          modifier = Modifier.weight(1f)
+        )
+      }
     }
   }
 }
 
 @Composable
-private fun TrendTelemetryPill(
+private fun TrendDirectionPill(
   trendText: String,
-  trendColor: Color,
-  trendIcon: ImageVector,
+  trendColor: androidx.compose.ui.graphics.Color,
+  trendIcon: androidx.compose.ui.graphics.vector.ImageVector,
   modifier: Modifier = Modifier
 ) {
-  val largeFontLayout = useLargeFontLayout()
   Surface(
     shape = PlutoShapes.medium,
     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     modifier = modifier
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
       Text(
-        text = "Trend (15d)",
+        text = "TREND (15D)",
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = if (largeFontLayout) 2 else 1,
-        overflow = TextOverflow.Ellipsis
+        fontWeight = FontWeight.Bold,
+        letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant
       )
       Spacer(modifier = Modifier.height(2.dp))
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -424,7 +380,7 @@ private fun TrendTelemetryPill(
           imageVector = trendIcon,
           contentDescription = null,
           tint = trendColor,
-          modifier = Modifier.size(13.dp)
+          modifier = Modifier.size(14.dp)
         )
         Spacer(modifier = Modifier.width(3.dp))
         Text(
@@ -432,7 +388,7 @@ private fun TrendTelemetryPill(
           style = MaterialTheme.typography.labelMedium.merge(PlutoNumericStyle),
           fontWeight = FontWeight.Bold,
           color = trendColor,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis
         )
       }
@@ -447,22 +403,22 @@ private fun TelemetryMetricPill(
   subValue: String?,
   modifier: Modifier = Modifier
 ) {
-  val largeFontLayout = useLargeFontLayout()
   Surface(
     shape = PlutoShapes.medium,
     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     modifier = modifier
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
       Text(
-        text = label,
+        text = label.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = if (largeFontLayout) 2 else 1,
-        overflow = TextOverflow.Ellipsis
+        fontWeight = FontWeight.Bold,
+        letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant
       )
       Spacer(modifier = Modifier.height(2.dp))
       Text(
@@ -470,7 +426,7 @@ private fun TelemetryMetricPill(
         style = MaterialTheme.typography.labelMedium.merge(PlutoNumericStyle),
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
-        maxLines = if (largeFontLayout) 3 else 1,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
       if (subValue != null) {
@@ -478,7 +434,7 @@ private fun TelemetryMetricPill(
           text = subValue,
           style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = if (largeFontLayout) 2 else 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis
         )
       }
@@ -556,11 +512,9 @@ private fun TrendLineCanvas(
       return (height - paddingBottom) - (ratio * chartHeight)
     }
 
-    // 1. Draw Subtle Horizontal Grid Lines (Max, 50%, Baseline)
     val gridColor = onSurfaceVariant.copy(alpha = 0.12f)
     val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
-    // Baseline
     drawLine(
       color = gridColor,
       start = Offset(0f, height - paddingBottom),
@@ -568,7 +522,6 @@ private fun TrendLineCanvas(
       strokeWidth = 1.5f
     )
 
-    // Midline
     drawLine(
       color = gridColor,
       start = Offset(0f, getY(maxSpend / 2f)),
@@ -577,7 +530,6 @@ private fun TrendLineCanvas(
       pathEffect = dashEffect
     )
 
-    // Daily Average Guideline
     if (dailyAvgHome > 0f) {
       val avgY = getY(dailyAvgHome)
       drawLine(
@@ -591,7 +543,6 @@ private fun TrendLineCanvas(
 
     if (points.isEmpty()) return@Canvas
 
-    // 2. Compute Monotone Cubic Bézier Curve Path
     val path = Path()
     val fillPath = Path()
 
@@ -621,7 +572,6 @@ private fun TrendLineCanvas(
     fillPath.lineTo(lastX, height - paddingBottom)
     fillPath.close()
 
-    // 3. Draw Gradient Area Fill under the Curve (Recharts Area effect)
     val areaBrush = Brush.verticalGradient(
       colors = listOf(
         primaryColor.copy(alpha = 0.38f),
@@ -633,7 +583,6 @@ private fun TrendLineCanvas(
     )
     drawPath(path = fillPath, brush = areaBrush)
 
-    // 4. Draw Smooth Stroke Curve
     drawPath(
       path = path,
       color = primaryColor,
@@ -643,13 +592,11 @@ private fun TrendLineCanvas(
       )
     )
 
-    // 5. Draw Interactive Scrubber if User is Inspecting
     if (selectedIndex != null && selectedIndex in points.indices) {
       val selectedPt = points[selectedIndex]
       val scrubX = getX(selectedIndex)
       val scrubY = getY(selectedPt.amountHome.amount.toFloat())
 
-      // Vertical Scrubber Line
       drawLine(
         color = primaryColor.copy(alpha = 0.75f),
         start = Offset(scrubX, paddingTop),
@@ -658,21 +605,18 @@ private fun TrendLineCanvas(
         pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
       )
 
-      // Outer Glow Halo
       drawCircle(
         color = primaryColor.copy(alpha = 0.25f),
         radius = 12.dp.toPx(),
         center = Offset(scrubX, scrubY)
       )
 
-      // Middle White/Surface Ring
       drawCircle(
         color = surfaceColor,
         radius = 6.dp.toPx(),
         center = Offset(scrubX, scrubY)
       )
 
-      // Inner Core Accent
       drawCircle(
         color = primaryColor,
         radius = 4.dp.toPx(),
@@ -682,9 +626,6 @@ private fun TrendLineCanvas(
   }
 }
 
-/**
- * Floating Tooltip Pill showing date, primary, and secondary reference values.
- */
 @Composable
 private fun ScrubberTooltipPill(
   point: DailySpendPoint,
@@ -693,8 +634,8 @@ private fun ScrubberTooltipPill(
   Surface(
     shape = PlutoShapes.large,
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-    shadowElevation = 6.dp,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+    shadowElevation = 0.dp,
     modifier = modifier.padding(top = 4.dp)
   ) {
     Row(
@@ -705,33 +646,22 @@ private fun ScrubberTooltipPill(
         Text(
           text = point.fullDateLabel,
           style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+          color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-          val hasPointDest = point.amountDest != null
-          val primaryText = if (hasPointDest) {
-            point.amountDest!!.formatWithCode()
-          } else {
-            point.amountHome.formatWithCode()
-          }
+          val amount = dualAmount(point.amountDest, point.amountHome)
           Text(
-            text = primaryText,
+            text = amount.primary,
             style = MaterialTheme.typography.titleSmall.merge(PlutoNumericStyle),
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colorScheme.primary
           )
-          if (hasPointDest) {
+          amount.secondary?.let { secondary ->
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = point.amountHome.formatWithCode(),
+              text = secondary,
               style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
+              color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
         }
@@ -741,13 +671,14 @@ private fun ScrubberTooltipPill(
         Spacer(modifier = Modifier.width(12.dp))
         Surface(
           shape = CircleShape,
-          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+          color = MaterialTheme.colorScheme.primary,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
         ) {
           Text(
             text = "${point.transactionCount} tx",
             style = MaterialTheme.typography.labelSmall.merge(PlutoNumericStyle),
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            color = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
           )
         }
@@ -756,21 +687,17 @@ private fun ScrubberTooltipPill(
   }
 }
 
-/**
- * Evenly distributed date labels along the X-Axis (e.g. 30d ago, 22d ago, 15d ago, 7d ago, Today).
- */
 @Composable
 private fun TrendXAxisLabels(
   points: List<DailySpendPoint>,
   modifier: Modifier = Modifier
 ) {
-  val largeFontLayout = useLargeFontLayout()
-  val indices = if (largeFontLayout) {
-    // Fewer labels at large font scales so they cannot overlap at narrow widths.
-    listOf(0, points.lastIndex / 2, points.lastIndex)
+  val fontScale = LocalDensity.current.fontScale
+  val indices = if (fontScale >= 1.3f) {
+    listOf(0, points.size / 2, points.lastIndex).filter { it in points.indices }.distinct()
   } else {
-    listOf(0, 7, 14, 21, points.lastIndex)
-  }.filter { it in points.indices }.distinct()
+    listOf(0, 7, 14, 21, points.lastIndex).filter { it in points.indices }.distinct()
+  }
 
   Row(
     modifier = modifier
@@ -784,9 +711,7 @@ private fun TrendXAxisLabels(
       Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
-        color = if (idx == points.lastIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
+        color = if (idx == points.lastIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
       )
     }
   }

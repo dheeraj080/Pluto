@@ -13,14 +13,14 @@ import java.math.RoundingMode
 import java.util.UUID
 
 /**
- * Utility to seed comprehensive, realistic dummy data into the application.
+ * Utility to seed comprehensive, realistic sample data into the application.
  *
  * Populates:
- * 1. User preferences (Reference currency: USD, Primary currency: JPY, daily cap: $60, monthly cap: $1,800,
- *    and category-specific budgets for Food, Transport, Accommodation, Groceries, Shopping, Entertainment).
- * 2. Multi-currency Wallets (USD Main Bank, JPY Spending Cash & Card, EUR Savings).
+ * 1. User preferences (Home currency: USD, Local currency: JPY, daily cap: $60, monthly cap: $1,800,
+ *    and category-specific budgets for Food, Education, Transport, Accommodation, and Groceries).
+ * 2. Multi-currency Wallets (USD Main, JPY Local, EUR Reserve).
  * 3. Recent Wallet Transactions (Deposits, Currency Transfers).
- * 4. Realistic 30-day Expenses across categories denominated in both JPY and USD with real exchange rates.
+ * 4. Realistic 30-day Expenses across categories denominated in JPY and converted to USD.
  */
 object SampleDataSeeder {
 
@@ -31,31 +31,30 @@ object SampleDataSeeder {
     val now = System.currentTimeMillis()
     val dayMillis = 86_400_000L
 
-    // 1. Configure realistic User Settings tailored for International Student with fallback support for Expats & Short-Term Spenders
+    // 1. Configure neutral multi-currency User Settings with a 90-day Custom Budget Cycle
     val sampleSettings = UserSettings(
       homeCurrency = Currency.USD,
       destinationCurrency = Currency.JPY,
-      persona = com.pluto.app.domain.model.UserPersona.INTERNATIONAL_STUDENT,
-      budgetCycleType = com.pluto.app.domain.model.BudgetCycleType.ACADEMIC_TERM,
-      academicTermSettings = com.pluto.app.domain.model.AcademicTermSettings(
-        termName = "Fall Semester",
-        termStartDate = now - (14 * dayMillis),
-        termEndDate = now + (90 * dayMillis),
-        totalAllowanceHome = BigDecimal("6500.00"),
-        tuitionAndFixedCommittedHome = BigDecimal("1800.00")
+      dashboardPreset = com.pluto.app.domain.model.DashboardPreset.MONTHLY,
+      budgetCycleType = com.pluto.app.domain.model.BudgetCycleType.CUSTOM,
+      customCycleSettings = com.pluto.app.domain.model.CustomCycleSettings(
+        cycleName = "90-Day Budget Cycle",
+        startDate = now - (14 * dayMillis),
+        endDate = now + (90 * dayMillis),
+        totalBudgetHome = BigDecimal("6500.00"),
+        fixedCommittedHome = BigDecimal("1800.00")
       ),
       firstDayOfWeek = 1,
-      defaultCategoryId = Category.CAMPUS_DINING.id,
+      defaultCategoryId = Category.FOOD.id,
       dailySpendingCap = BigDecimal("60.00"),
       monthlySpendingCap = BigDecimal("1800.00"),
       safeToSpendWarningThreshold = BigDecimal("20.00"),
       warningNotificationsEnabled = true,
       categoryMonthlyBudgets = mapOf(
         Category.FOOD.id to BigDecimal("500.00"),
-        Category.CAMPUS_DINING.id to BigDecimal("350.00"),
-        Category.BOOKS_SUPPLIES.id to BigDecimal("250.00"),
+        Category.EDUCATION.id to BigDecimal("250.00"),
         Category.TRANSPORT.id to BigDecimal("150.00"),
-        Category.DORM_RENT.id to BigDecimal("700.00"),
+        Category.ACCOMMODATION.id to BigDecimal("700.00"),
         Category.GROCERIES.id to BigDecimal("250.00")
       ),
       isOnboardingCompleted = true
@@ -70,7 +69,7 @@ object SampleDataSeeder {
     walletTxDao.clearAll()
 
     val usdWalletId = "wallet-usd-main"
-    val jpyWalletId = "wallet-jpy-travel"
+    val jpyWalletId = "wallet-jpy-local"
     val eurWalletId = "wallet-eur-reserve"
 
     val usdWallet = CurrencyWalletEntity(
@@ -110,7 +109,7 @@ object SampleDataSeeder {
       amount = "3000.00",
       currencyCode = "USD",
       timestamp = now - (32 * dayMillis),
-      note = "Monthly Spending Stipend",
+      note = "Monthly Deposit",
       createdAt = now - (32 * dayMillis)
     )
     val tx2 = WalletTransactionEntity(
@@ -120,7 +119,7 @@ object SampleDataSeeder {
       amount = "550.00",
       currencyCode = "USD",
       timestamp = now - (15 * dayMillis),
-      note = "Exchanged to JPY Spending Cash",
+      note = "Exchanged to JPY Wallet",
       targetWalletId = jpyWalletId,
       targetAmount = "82500",
       targetCurrencyCode = "JPY",
@@ -135,7 +134,7 @@ object SampleDataSeeder {
       amount = "25000",
       currencyCode = "JPY",
       timestamp = now - (2 * dayMillis),
-      note = "Friend Split Dinner Reimbursement",
+      note = "Expense Split Reimbursement",
       createdAt = now - (2 * dayMillis)
     )
 
@@ -174,7 +173,7 @@ object SampleDataSeeder {
         merchant = merchant,
         note = note,
         location = location,
-        tripId = "japan-2026",
+        tripId = null,
         createdAt = time,
         updatedAt = time
       )
@@ -200,7 +199,7 @@ object SampleDataSeeder {
     // 6-12 days ago
     expenses.add(createExpense(7, "TeamLab Planets", Category.ENTERTAINMENT, 3800, "Digital art immersion ticket"))
     expenses.add(createExpense(8, "Uniqlo Ginza Flagship", Category.SHOPPING, 8400, "Heattech thermal clothing"))
-    expenses.add(createExpense(10, "Don Quijote Shinjuku", Category.SHOPPING, 4900, "Souvenirs and Japanese snacks"))
+    expenses.add(createExpense(10, "Don Quijote Shinjuku", Category.SHOPPING, 4900, "Household items and snacks"))
     expenses.add(createExpense(11, "Suica IC Card Reload", Category.TRANSPORT, 3000, "Transit card recharge"))
     expenses.add(createExpense(12, "CoCo Ichibanya", Category.FOOD, 1350, "Pork cutlet curry level 3"))
 
@@ -211,7 +210,7 @@ object SampleDataSeeder {
     expenses.add(createExpense(19, "Fushimi Inari Teahouse", Category.FOOD, 1600, "Matcha soft serve & dango"))
 
     // 21-30 days ago
-    expenses.add(createExpense(22, "Sim Card Japan 30-Day", Category.BILLS, 4500, "Unlimited eSIM data"))
+    expenses.add(createExpense(22, "eSIM Mobile Data 30-Day", Category.BILLS, 4500, "Unlimited eSIM mobile data"))
     expenses.add(createExpense(25, "Ghibli Museum Mitaka", Category.ENTERTAINMENT, 1000, "Pre-booked admission ticket"))
     expenses.add(createExpense(27, "Yodobashi Camera", Category.SHOPPING, 5200, "Camera memory card & lens wipe"))
     expenses.add(createExpense(29, "Airport Limousine Bus", Category.TRANSPORT, 3200, "Narita Airport to Shinjuku"))

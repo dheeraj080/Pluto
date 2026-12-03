@@ -10,23 +10,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FlightTakeoff
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.pluto.app.domain.model.UserPersona
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.ui.components.PlutoButton
 import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.components.PlutoCard
@@ -34,19 +38,20 @@ import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
 
 /**
- * Quick dialog allowing users to switch active profile between International Student, Expat, and Short-cycle modes.
+ * Dialog allowing users to switch active dashboard layout preset between Monthly Budget,
+ * Custom Horizon, and Daily Focus.
  */
 @Composable
-fun PersonaSwitcherDialog(
-  currentPersona: UserPersona,
+fun PresetSwitcherDialog(
+  currentPreset: DashboardPreset,
   onDismiss: () -> Unit,
-  onPersonaSelected: (UserPersona) -> Unit
+  onPresetSelected: (DashboardPreset) -> Unit
 ) {
   AlertDialog(
     onDismissRequest = onDismiss,
     title = {
       Text(
-        text = "Switch Profile Mode",
+        text = "Switch Layout Preset",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold
       )
@@ -55,50 +60,48 @@ fun PersonaSwitcherDialog(
       Column(
         modifier = Modifier
           .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
           .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
         Text(
-          text = "Adapt your dashboard widgets, allowance runway, and budgeting cycles for your current lifestyle.",
+          text = "Choose how your Home dashboard prioritizes cash flow, cycle runway, and daily pacing.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        PersonaOptionRow(
-          persona = UserPersona.INTERNATIONAL_STUDENT,
-          icon = Icons.Rounded.School,
-          title = "International Student",
-          subtitle = "Semester allowance runway, tuition & books, flatmate splits",
-          isSelected = currentPersona == UserPersona.INTERNATIONAL_STUDENT,
-          testTag = "switch_to_student",
+        PresetOptionRow(
+          icon = Icons.Rounded.CalendarMonth,
+          title = DashboardPreset.MONTHLY.displayName,
+          subtitle = DashboardPreset.MONTHLY.subtitle,
+          isSelected = currentPreset == DashboardPreset.MONTHLY,
+          testTag = "switch_to_monthly",
           onClick = {
-            onPersonaSelected(UserPersona.INTERNATIONAL_STUDENT)
+            onPresetSelected(DashboardPreset.MONTHLY)
             onDismiss()
           }
         )
 
-        PersonaOptionRow(
-          persona = UserPersona.EXPAT,
-          icon = Icons.Rounded.Home,
-          title = "Expat & Remote Worker",
-          subtitle = "Monthly income, recurring rent, utilities & remittances",
-          isSelected = currentPersona == UserPersona.EXPAT,
-          testTag = "switch_to_expat",
+        PresetOptionRow(
+          icon = Icons.Rounded.DateRange,
+          title = DashboardPreset.CUSTOM_HORIZON.displayName,
+          subtitle = DashboardPreset.CUSTOM_HORIZON.subtitle,
+          isSelected = currentPreset == DashboardPreset.CUSTOM_HORIZON,
+          testTag = "switch_to_horizon",
           onClick = {
-            onPersonaSelected(UserPersona.EXPAT)
+            onPresetSelected(DashboardPreset.CUSTOM_HORIZON)
             onDismiss()
           }
         )
 
-        PersonaOptionRow(
-          persona = UserPersona.TOURIST,
-          icon = Icons.Rounded.FlightTakeoff,
-          title = "Short-cycle",
-          subtitle = "Short-cycle budget, daily spending & live FX",
-          isSelected = currentPersona == UserPersona.TOURIST,
-          testTag = "switch_to_tourist",
+        PresetOptionRow(
+          icon = Icons.Rounded.Speed,
+          title = DashboardPreset.DAILY_TRACKER.displayName,
+          subtitle = DashboardPreset.DAILY_TRACKER.subtitle,
+          isSelected = currentPreset == DashboardPreset.DAILY_TRACKER,
+          testTag = "switch_to_daily",
           onClick = {
-            onPersonaSelected(UserPersona.TOURIST)
+            onPresetSelected(DashboardPreset.DAILY_TRACKER)
             onDismiss()
           }
         )
@@ -109,15 +112,14 @@ fun PersonaSwitcherDialog(
         text = "Done",
         onClick = onDismiss,
         variant = PlutoButtonVariant.GHOST,
-        testTag = "persona_dialog_close"
+        testTag = "preset_dialog_close"
       )
     }
   )
 }
 
 @Composable
-private fun PersonaOptionRow(
-  persona: UserPersona,
+private fun PresetOptionRow(
   icon: ImageVector,
   title: String,
   subtitle: String,
@@ -126,15 +128,18 @@ private fun PersonaOptionRow(
   onClick: () -> Unit
 ) {
   PlutoCard(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier
+      .fillMaxWidth()
+      .minimumInteractiveComponentSize()
+      .semantics { selected = isSelected },
     onClick = onClick,
     shape = PlutoShapes.large,
     containerColor = if (isSelected) {
-      MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+      MaterialTheme.colorScheme.surfaceVariant
     } else {
-      MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+      MaterialTheme.colorScheme.surface
     },
-    borderColor = if (isSelected) MaterialTheme.colorScheme.primary else null,
+    borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
     testTag = testTag
   ) {
     Row(
@@ -168,9 +173,11 @@ private fun PersonaOptionRow(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
           )
           if (isSelected) {
+            Spacer(modifier = Modifier.width(6.dp))
             Surface(
               shape = PlutoShapes.extraSmall,
               color = MaterialTheme.colorScheme.primary
@@ -180,8 +187,7 @@ private fun PersonaOptionRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimary,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                fontSize = 10.sp
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
               )
             }
           }
@@ -190,9 +196,7 @@ private fun PersonaOptionRow(
         Text(
           text = subtitle,
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          fontSize = 11.sp,
-          lineHeight = 15.sp
+          color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
     }

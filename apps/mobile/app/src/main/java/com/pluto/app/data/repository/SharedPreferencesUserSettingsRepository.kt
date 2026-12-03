@@ -2,31 +2,29 @@ package com.pluto.app.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.pluto.app.domain.model.AcademicTermSettings
 import com.pluto.app.domain.model.BudgetCycleType
 import com.pluto.app.domain.model.Category
 import com.pluto.app.domain.model.Currency
-import com.pluto.app.domain.model.DualZoneClockEngine
+import com.pluto.app.domain.model.CustomCycleSettings
+import com.pluto.app.domain.model.DashboardPreset
 import com.pluto.app.domain.model.HomeLayoutPresets
 import com.pluto.app.domain.model.HomeModuleConfig
 import com.pluto.app.domain.model.HomeModuleId
 import com.pluto.app.domain.model.ThemeMode
-import com.pluto.app.domain.model.TripSettings
-import com.pluto.app.domain.model.UserPersona
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.domain.repository.UserSettingsRepository
+import java.math.BigDecimal
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import java.math.BigDecimal
 
 /**
  * Concrete implementation of [UserSettingsRepository] backed by Android [SharedPreferences].
  *
  * All monetary fields are persisted as exact decimal strings (`BigDecimal.toPlainString()`),
- * with backward-compatible reads for legacy Float preferences written by earlier app versions.
+ * with backward-compatible reads for legacy preferences written by earlier app versions.
  */
 class SharedPreferencesUserSettingsRepository(
   context: Context
@@ -53,7 +51,6 @@ class SharedPreferencesUserSettingsRepository(
   override suspend fun updateHomeCurrency(homeCurrency: Currency) {
     prefs.edit()
       .putString(KEY_HOME_CURRENCY, homeCurrency.code)
-      .remove(KEY_HOME_TIME_ZONE)
       .apply()
     _settingsFlow.tryEmit(loadSettingsFromPrefs())
   }
@@ -112,9 +109,9 @@ class SharedPreferencesUserSettingsRepository(
     _settingsFlow.tryEmit(loadSettingsFromPrefs())
   }
 
-  override suspend fun updatePersona(persona: UserPersona) {
+  override suspend fun updateDashboardPreset(preset: DashboardPreset) {
     prefs.edit()
-      .putString(KEY_USER_PERSONA, persona.name)
+      .putString(KEY_DASHBOARD_PRESET, preset.name)
       .apply()
     _settingsFlow.tryEmit(loadSettingsFromPrefs())
   }
@@ -126,23 +123,13 @@ class SharedPreferencesUserSettingsRepository(
     _settingsFlow.tryEmit(loadSettingsFromPrefs())
   }
 
-  override suspend fun updateAcademicTermSettings(academicTermSettings: AcademicTermSettings) {
+  override suspend fun updateCustomCycleSettings(customCycleSettings: CustomCycleSettings) {
     prefs.edit()
-      .putString(KEY_TERM_NAME, academicTermSettings.termName)
-      .putLong(KEY_TERM_START, academicTermSettings.termStartDate)
-      .putLong(KEY_TERM_END, academicTermSettings.termEndDate)
-      .putString(KEY_TERM_ALLOWANCE, academicTermSettings.totalAllowanceHome.max(BigDecimal.ZERO).toPlainString())
-      .putString(KEY_TERM_COMMITTED, academicTermSettings.tuitionAndFixedCommittedHome.max(BigDecimal.ZERO).toPlainString())
-      .apply()
-    _settingsFlow.tryEmit(loadSettingsFromPrefs())
-  }
-
-  override suspend fun updateTripSettings(tripSettings: TripSettings) {
-    prefs.edit()
-      .putString(KEY_TRIP_NAME, tripSettings.tripName)
-      .putLong(KEY_TRIP_START, tripSettings.tripStartDate)
-      .putLong(KEY_TRIP_END, tripSettings.tripEndDate)
-      .putString(KEY_TRIP_BUDGET, tripSettings.totalTripBudgetHome.max(BigDecimal.ZERO).toPlainString())
+      .putString(KEY_CYCLE_NAME, customCycleSettings.cycleName)
+      .putLong(KEY_CYCLE_START, customCycleSettings.startDate)
+      .putLong(KEY_CYCLE_END, customCycleSettings.endDate)
+      .putString(KEY_CYCLE_BUDGET, customCycleSettings.totalBudgetHome.max(BigDecimal.ZERO).toPlainString())
+      .putString(KEY_CYCLE_COMMITTED, customCycleSettings.fixedCommittedHome.max(BigDecimal.ZERO).toPlainString())
       .apply()
     _settingsFlow.tryEmit(loadSettingsFromPrefs())
   }
@@ -164,10 +151,7 @@ class SharedPreferencesUserSettingsRepository(
 
   override suspend fun updateHomeTimeZone(timeZoneId: String?) {
     val editor = prefs.edit()
-    val normalized = DualZoneClockEngine.normalizeHomeTimeZoneId(
-      timeZoneId,
-      loadSettingsFromPrefs().homeCurrency
-    )
+    val normalized = timeZoneId?.trim()?.takeIf { it.isNotEmpty() }
     if (normalized != null) {
       editor.putString(KEY_HOME_TIME_ZONE, normalized)
     } else {
@@ -179,7 +163,7 @@ class SharedPreferencesUserSettingsRepository(
 
   override suspend fun updateHomeModules(homeModules: List<HomeModuleConfig>) {
     val current = loadSettingsFromPrefs()
-    val normalized = HomeLayoutPresets.normalize(homeModules, current.persona)
+    val normalized = HomeLayoutPresets.normalize(homeModules, current.dashboardPreset)
     prefs.edit()
       .putString(KEY_HOME_MODULES, serializeHomeModules(normalized))
       .apply()
@@ -190,17 +174,13 @@ class SharedPreferencesUserSettingsRepository(
     val editor = prefs.edit()
       .putString(KEY_HOME_CURRENCY, settings.homeCurrency.code)
       .putString(KEY_DESTINATION_CURRENCY, settings.destinationCurrency.code)
-      .putString(KEY_USER_PERSONA, settings.persona.name)
+      .putString(KEY_DASHBOARD_PRESET, settings.dashboardPreset.name)
       .putString(KEY_BUDGET_CYCLE_TYPE, settings.budgetCycleType.name)
-      .putString(KEY_TERM_NAME, settings.academicTermSettings.termName)
-      .putLong(KEY_TERM_START, settings.academicTermSettings.termStartDate)
-      .putLong(KEY_TERM_END, settings.academicTermSettings.termEndDate)
-      .putString(KEY_TERM_ALLOWANCE, settings.academicTermSettings.totalAllowanceHome.max(BigDecimal.ZERO).toPlainString())
-      .putString(KEY_TERM_COMMITTED, settings.academicTermSettings.tuitionAndFixedCommittedHome.max(BigDecimal.ZERO).toPlainString())
-      .putString(KEY_TRIP_NAME, settings.tripSettings.tripName)
-      .putLong(KEY_TRIP_START, settings.tripSettings.tripStartDate)
-      .putLong(KEY_TRIP_END, settings.tripSettings.tripEndDate)
-      .putString(KEY_TRIP_BUDGET, settings.tripSettings.totalTripBudgetHome.max(BigDecimal.ZERO).toPlainString())
+      .putString(KEY_CYCLE_NAME, settings.customCycleSettings.cycleName)
+      .putLong(KEY_CYCLE_START, settings.customCycleSettings.startDate)
+      .putLong(KEY_CYCLE_END, settings.customCycleSettings.endDate)
+      .putString(KEY_CYCLE_BUDGET, settings.customCycleSettings.totalBudgetHome.max(BigDecimal.ZERO).toPlainString())
+      .putString(KEY_CYCLE_COMMITTED, settings.customCycleSettings.fixedCommittedHome.max(BigDecimal.ZERO).toPlainString())
       .putInt(KEY_FIRST_DAY_OF_WEEK, settings.firstDayOfWeek)
       .putString(KEY_DEFAULT_CATEGORY, settings.defaultCategoryId)
       .putString(KEY_THEME_MODE, settings.themeMode.name)
@@ -233,23 +213,18 @@ class SharedPreferencesUserSettingsRepository(
       editor.remove(KEY_WARNING_THRESHOLD)
     }
 
-    val normalizedZone = DualZoneClockEngine.normalizeHomeTimeZoneId(
-      settings.homeTimeZoneId,
-      settings.homeCurrency
-    )
+    val normalizedZone = settings.homeTimeZoneId?.trim()?.takeIf { it.isNotEmpty() }
     if (normalizedZone != null) {
       editor.putString(KEY_HOME_TIME_ZONE, normalizedZone)
     } else {
       editor.remove(KEY_HOME_TIME_ZONE)
     }
 
-    val normalizedModules = HomeLayoutPresets.normalize(settings.homeModules, settings.persona)
+    val normalizedModules = HomeLayoutPresets.normalize(settings.homeModules, settings.dashboardPreset)
     editor.putString(KEY_HOME_MODULES, serializeHomeModules(normalizedModules))
 
     editor.apply()
-    _settingsFlow.tryEmit(
-      settings.copy(homeTimeZoneId = normalizedZone, homeModules = normalizedModules)
-    )
+    _settingsFlow.tryEmit(settings.copy(homeModules = normalizedModules))
   }
 
   private fun loadSettingsFromPrefs(): UserSettings {
@@ -267,46 +242,44 @@ class SharedPreferencesUserSettingsRepository(
       Currency.requireByCode(storedDestinationCode)
     }
 
-    val personaRaw = prefs.getString(KEY_USER_PERSONA, UserPersona.INTERNATIONAL_STUDENT.name)
-    val persona = try {
-      UserPersona.valueOf(personaRaw ?: UserPersona.INTERNATIONAL_STUDENT.name)
-    } catch (_: Exception) {
-      UserPersona.INTERNATIONAL_STUDENT
+    val presetRaw = prefs.getString(KEY_DASHBOARD_PRESET, null)
+      ?: prefs.getString(LEGACY_KEY_USER_PERSONA, null)
+    val dashboardPreset = parsePreset(presetRaw)
+
+    val cycleRaw = prefs.getString(KEY_BUDGET_CYCLE_TYPE, BudgetCycleType.MONTHLY.name)
+    val budgetCycleType = parseCycleType(cycleRaw)
+
+    val cycleName = prefs.getString(KEY_CYCLE_NAME, null)
+      ?: prefs.getString(LEGACY_KEY_TERM_NAME, null)
+      ?: "Current Budget Cycle"
+    val now = System.currentTimeMillis()
+    val cycleStart = if (prefs.contains(KEY_CYCLE_START)) {
+      prefs.getLong(KEY_CYCLE_START, now - (14L * 86400000L))
+    } else {
+      prefs.getLong(LEGACY_KEY_TERM_START, now - (14L * 86400000L))
     }
-
-    val cycleRaw = prefs.getString(KEY_BUDGET_CYCLE_TYPE, BudgetCycleType.ACADEMIC_TERM.name)
-    val budgetCycleType = try {
-      BudgetCycleType.valueOf(cycleRaw ?: BudgetCycleType.ACADEMIC_TERM.name)
-    } catch (_: Exception) {
-      BudgetCycleType.ACADEMIC_TERM
+    val cycleEnd = if (prefs.contains(KEY_CYCLE_END)) {
+      prefs.getLong(KEY_CYCLE_END, now + (30L * 86400000L))
+    } else {
+      prefs.getLong(LEGACY_KEY_TERM_END, now + (30L * 86400000L))
     }
-
-    val termName = prefs.getString(KEY_TERM_NAME, "Fall Semester") ?: "Fall Semester"
-    val termStart = prefs.getLong(KEY_TERM_START, System.currentTimeMillis() - (14L * 86400000L))
-    val termEnd = prefs.getLong(KEY_TERM_END, System.currentTimeMillis() + (90L * 86400000L))
-    val termAllowance = readDecimalFromPrefs(KEY_TERM_ALLOWANCE, BigDecimal("6000.00")) ?: BigDecimal("6000.00")
-    val termCommitted = readDecimalFromPrefs(KEY_TERM_COMMITTED, BigDecimal("1500.00")) ?: BigDecimal("1500.00")
-    val academicTermSettings = AcademicTermSettings(
-      termName = termName,
-      termStartDate = termStart,
-      termEndDate = termEnd,
-      totalAllowanceHome = termAllowance.max(BigDecimal.ZERO),
-      tuitionAndFixedCommittedHome = termCommitted.max(BigDecimal.ZERO)
-    )
-
-    val tripName = prefs.getString(KEY_TRIP_NAME, "Current Period") ?: "Current Period"
-    val tripStart = prefs.getLong(KEY_TRIP_START, System.currentTimeMillis())
-    val tripEnd = prefs.getLong(KEY_TRIP_END, System.currentTimeMillis() + (14L * 86400000L))
-    val tripBudget = readDecimalFromPrefs(KEY_TRIP_BUDGET, BigDecimal("1500.00")) ?: BigDecimal("1500.00")
-    val tripSettings = TripSettings(
-      tripName = tripName,
-      tripStartDate = tripStart,
-      tripEndDate = tripEnd,
-      totalTripBudgetHome = tripBudget.max(BigDecimal.ZERO)
+    val cycleBudget = readDecimalFromPrefs(KEY_CYCLE_BUDGET, null)
+      ?: readDecimalFromPrefs(LEGACY_KEY_TERM_ALLOWANCE, BigDecimal("3000.00"))
+      ?: BigDecimal("3000.00")
+    val cycleCommitted = readDecimalFromPrefs(KEY_CYCLE_COMMITTED, null)
+      ?: readDecimalFromPrefs(LEGACY_KEY_TERM_COMMITTED, BigDecimal("1000.00"))
+      ?: BigDecimal("1000.00")
+    val customCycleSettings = CustomCycleSettings(
+      cycleName = cycleName,
+      startDate = cycleStart,
+      endDate = cycleEnd,
+      totalBudgetHome = cycleBudget.max(BigDecimal.ZERO),
+      fixedCommittedHome = cycleCommitted.max(BigDecimal.ZERO)
     )
 
     val firstDay = prefs.getInt(KEY_FIRST_DAY_OF_WEEK, 1)
-    val defaultCat = prefs.getString(KEY_DEFAULT_CATEGORY, Category.FOOD.id) ?: Category.FOOD.id
+    val rawDefaultCat = prefs.getString(KEY_DEFAULT_CATEGORY, Category.FOOD.id) ?: Category.FOOD.id
+    val defaultCat = Category.findById(rawDefaultCat).id
     val onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
 
     val dailyCap = readDecimalFromPrefs(KEY_DAILY_SPENDING_CAP, null)
@@ -342,19 +315,15 @@ class SharedPreferencesUserSettingsRepository(
     val biometricLockEnabled = prefs.getBoolean(KEY_BIOMETRIC_LOCK_ENABLED, false)
     val autoLockTimeoutMinutes = prefs.getInt(KEY_AUTO_LOCK_TIMEOUT_MINUTES, 1)
     val privacyModeEnabled = prefs.getBoolean(KEY_PRIVACY_MODE_ENABLED, false)
-    val homeTimeZoneId = DualZoneClockEngine.normalizeHomeTimeZoneId(
-      prefs.getString(KEY_HOME_TIME_ZONE, null),
-      homeCurrency
-    )
-    val homeModules = parseHomeModules(prefs.getString(KEY_HOME_MODULES, null), persona)
+    val homeTimeZoneId = prefs.getString(KEY_HOME_TIME_ZONE, null)?.trim()?.takeIf { it.isNotEmpty() }
+    val homeModules = parseHomeModules(prefs.getString(KEY_HOME_MODULES, null), dashboardPreset)
 
     return UserSettings(
       homeCurrency = homeCurrency,
       destinationCurrency = destinationCurrency,
-      persona = persona,
+      dashboardPreset = dashboardPreset,
       budgetCycleType = budgetCycleType,
-      academicTermSettings = academicTermSettings,
-      tripSettings = tripSettings,
+      customCycleSettings = customCycleSettings,
       firstDayOfWeek = firstDay,
       defaultCategoryId = defaultCat,
       dailySpendingCap = dailyCap,
@@ -372,10 +341,24 @@ class SharedPreferencesUserSettingsRepository(
     )
   }
 
-  /**
-   * Reads a decimal value stored either as an exact decimal String (current format)
-   * or a legacy Float/Number (older versions) without throwing ClassCastException.
-   */
+  private fun parsePreset(raw: String?): DashboardPreset {
+    if (raw == null) return DashboardPreset.MONTHLY
+    return when (raw) {
+      "INTERNATIONAL_STUDENT" -> DashboardPreset.CUSTOM_HORIZON
+      "EXPAT" -> DashboardPreset.MONTHLY
+      "TOURIST" -> DashboardPreset.DAILY_TRACKER
+      else -> runCatching { DashboardPreset.valueOf(raw) }.getOrDefault(DashboardPreset.MONTHLY)
+    }
+  }
+
+  private fun parseCycleType(raw: String?): BudgetCycleType {
+    if (raw == null) return BudgetCycleType.MONTHLY
+    return when (raw) {
+      "ACADEMIC_TERM", "TRIP" -> BudgetCycleType.CUSTOM
+      else -> runCatching { BudgetCycleType.valueOf(raw) }.getOrDefault(BudgetCycleType.MONTHLY)
+    }
+  }
+
   private fun readDecimalFromPrefs(key: String, defaultValue: BigDecimal?): BigDecimal? {
     if (!prefs.contains(key)) return defaultValue
     val raw = prefs.all[key] ?: return defaultValue
@@ -392,9 +375,9 @@ class SharedPreferencesUserSettingsRepository(
 
   private fun parseHomeModules(
     raw: String?,
-    persona: UserPersona
+    preset: DashboardPreset
   ): List<HomeModuleConfig> {
-    if (raw.isNullOrBlank()) return HomeLayoutPresets.forPersona(persona)
+    if (raw.isNullOrBlank()) return HomeLayoutPresets.forPreset(preset)
     val parsed = raw.split(",")
       .mapNotNull { token ->
         val parts = token.split(":")
@@ -404,24 +387,26 @@ class SharedPreferencesUserSettingsRepository(
           if (id != null && enabled != null) HomeModuleConfig(id, enabled) else null
         } else null
       }
-    return HomeLayoutPresets.normalize(parsed, persona)
+    return HomeLayoutPresets.normalize(parsed, preset)
   }
 
   companion object {
     private const val PREFS_NAME = "global_expense_user_settings"
     private const val KEY_HOME_CURRENCY = "key_home_currency"
     private const val KEY_DESTINATION_CURRENCY = "key_destination_currency"
-    private const val KEY_USER_PERSONA = "key_user_persona"
+    private const val KEY_DASHBOARD_PRESET = "key_dashboard_preset"
     private const val KEY_BUDGET_CYCLE_TYPE = "key_budget_cycle_type"
-    private const val KEY_TERM_NAME = "key_term_name"
-    private const val KEY_TERM_START = "key_term_start"
-    private const val KEY_TERM_END = "key_term_end"
-    private const val KEY_TERM_ALLOWANCE = "key_term_allowance"
-    private const val KEY_TERM_COMMITTED = "key_term_committed"
-    private const val KEY_TRIP_NAME = "key_trip_name"
-    private const val KEY_TRIP_START = "key_trip_start"
-    private const val KEY_TRIP_END = "key_trip_end"
-    private const val KEY_TRIP_BUDGET = "key_trip_budget"
+    private const val KEY_CYCLE_NAME = "key_cycle_name"
+    private const val KEY_CYCLE_START = "key_cycle_start"
+    private const val KEY_CYCLE_END = "key_cycle_end"
+    private const val KEY_CYCLE_BUDGET = "key_cycle_budget"
+    private const val KEY_CYCLE_COMMITTED = "key_cycle_committed"
+    private const val LEGACY_KEY_USER_PERSONA = "key_user_persona"
+    private const val LEGACY_KEY_TERM_NAME = "key_term_name"
+    private const val LEGACY_KEY_TERM_START = "key_term_start"
+    private const val LEGACY_KEY_TERM_END = "key_term_end"
+    private const val LEGACY_KEY_TERM_ALLOWANCE = "key_term_allowance"
+    private const val LEGACY_KEY_TERM_COMMITTED = "key_term_committed"
     private const val KEY_FIRST_DAY_OF_WEEK = "key_first_day_of_week"
     private const val KEY_DEFAULT_CATEGORY = "key_default_category"
     private const val KEY_DAILY_SPENDING_CAP = "key_daily_spending_cap"

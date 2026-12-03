@@ -9,18 +9,19 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,10 +74,11 @@ import com.pluto.app.ui.components.CurrencyBadge
 import com.pluto.app.ui.components.PlutoButton
 import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.components.PlutoCard
+import com.pluto.app.ui.components.pairedAmount
 import com.pluto.app.ui.theme.PlutoNumericStyle
-import com.pluto.app.ui.theme.PlutoResponsive
 import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
+import com.pluto.app.ui.theme.parseCategoryColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.math.RoundingMode
@@ -140,6 +142,7 @@ fun ExpenseDetailScreen(
   )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExpenseDetailSheetContent(
   expense: Expense,
@@ -154,11 +157,10 @@ fun ExpenseDetailSheetContent(
 
   val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM yyyy · HH:mm", Locale.getDefault()) }
   val rateTimestampFormat = remember { SimpleDateFormat("d MMM yyyy · HH:mm", Locale.getDefault()) }
-  val homeCurrency = expense.homeCurrency
+  val homeCurrency = userSettings?.homeCurrency ?: expense.homeCurrency
   val displayTitle = expense.merchant.ifBlank { expense.category.name }
 
-  val primaryAmountStr = expense.originalAmount.formatWithCode()
-  val secondaryAmountStr = expense.homeAmount.formatWithCode()
+  val amountPair = pairedAmount(expense.originalAmount, expense.homeAmount)
 
   // Delete Confirmation Dialog
   if (showDeleteDialog) {
@@ -167,7 +169,7 @@ fun ExpenseDetailSheetContent(
       title = { Text("Delete Expense?", fontWeight = FontWeight.Bold) },
       text = {
         Text(
-          "Delete $displayTitle ($primaryAmountStr)? You can undo this immediately from the confirmation banner."
+          "Delete $displayTitle (${amountPair.compactLabel()})? You can undo this immediately from the confirmation banner."
         )
       },
       confirmButton = {
@@ -204,89 +206,74 @@ fun ExpenseDetailSheetContent(
     )
 
     Dialog(onDismissRequest = { showReceiptViewerDialog = false }) {
-      BoxWithConstraints {
-        val isShortHeight = maxHeight < PlutoResponsive.ShortHeight
-        val previewMaxHeight = if (isShortHeight) 280.dp else 520.dp
-        val imageMaxHeight = if (isShortHeight) 160.dp else 380.dp
-        Surface(
-          shape = PlutoShapes.large,
-          color = MaterialTheme.colorScheme.surface,
-          modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = previewMaxHeight)
-            .padding(8.dp)
-        ) {
-          Column(
-            modifier = Modifier
-              .verticalScroll(rememberScrollState())
-              .padding(16.dp)
+      Surface(
+        shape = PlutoShapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(8.dp)
+      ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
+            Text(
+              text = "Receipt Photo",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold
+            )
+            IconButton(
+              onClick = { showReceiptViewerDialog = false },
+              modifier = Modifier.minimumInteractiveComponentSize()
             ) {
-              Text(
-                text = "Receipt Photo",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-              )
-              IconButton(
-                onClick = { showReceiptViewerDialog = false },
-                modifier = Modifier.minimumInteractiveComponentSize()
+              Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+            }
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+
+          when (val loadState = receiptLoadState) {
+            is ReceiptDecodeState.Loading -> {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(260.dp)
+                  .clip(PlutoShapes.medium)
+                  .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
               ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+                CircularProgressIndicator(modifier = Modifier.size(32.dp))
               }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            is ReceiptDecodeState.Loaded -> {
+              Image(
+                bitmap = loadState.bitmap,
+                contentDescription = "Full receipt photo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(380.dp)
+                  .clip(PlutoShapes.medium)
+              )
+            }
 
-            when (val loadState = receiptLoadState) {
-              is ReceiptDecodeState.Loading -> {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (isShortHeight) 140.dp else 260.dp)
-                    .clip(PlutoShapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                  contentAlignment = Alignment.Center
-                ) {
-                  CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                }
-              }
-
-              is ReceiptDecodeState.Loaded -> {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = imageMaxHeight)
-                    .clip(PlutoShapes.medium),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Image(
-                    bitmap = loadState.bitmap,
-                    contentDescription = "Full receipt photo",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                  )
-                }
-              }
-
-              is ReceiptDecodeState.Failed -> {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (isShortHeight) 120.dp else 200.dp)
-                    .clip(PlutoShapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Text(
-                    text = "Unable to load receipt image",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                  )
-                }
+            is ReceiptDecodeState.Failed -> {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(200.dp)
+                  .clip(PlutoShapes.medium)
+                  .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+              ) {
+                Text(
+                  text = "Unable to load receipt image",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
               }
             }
           }
@@ -315,9 +302,11 @@ fun ExpenseDetailSheetContent(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.weight(1f)
       ) {
+        val catColor = parseCategoryColor(expense.category.colorHex)
         Surface(
           shape = CircleShape,
-          color = MaterialTheme.colorScheme.primaryContainer,
+          color = catColor.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier.size(38.dp)
         ) {
           Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -325,7 +314,7 @@ fun ExpenseDetailSheetContent(
               text = expense.category.name.firstOrNull()?.uppercase() ?: "E",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.primary
+              color = catColor
             )
           }
         }
@@ -350,14 +339,14 @@ fun ExpenseDetailSheetContent(
             if (expense.isRecurring) {
               Surface(
                 shape = PlutoShapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
               ) {
                 Text(
                   text = "Recurring · ${expense.recurrenceFrequency?.label ?: "Monthly"}",
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.primary,
+                  color = MaterialTheme.colorScheme.onSurface,
                   modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
               }
@@ -380,13 +369,17 @@ fun ExpenseDetailSheetContent(
       }
     }
 
-    // 2. Amount Hero Card (Dual-currency hierarchy)
+    // 2. Amount Hero Card (Inverse Monochrome Dual-Currency Hierarchy)
+    val heroBg = MaterialTheme.colorScheme.primary
+    val heroFg = MaterialTheme.colorScheme.onPrimary
     PlutoCard(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 20.dp, vertical = 8.dp),
       shape = PlutoShapes.large,
-      containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+      containerColor = heroBg,
+      contentColor = heroFg,
+      borderColor = heroBg
     ) {
       Row(
         modifier = Modifier
@@ -404,23 +397,25 @@ fun ExpenseDetailSheetContent(
             text = "AMOUNT SPENT",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            letterSpacing = 0.5.sp
+            color = heroFg.copy(alpha = 0.72f),
+            letterSpacing = 0.8.sp
           )
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = primaryAmountStr,
+            text = amountPair.primary,
             style = MaterialTheme.typography.headlineMedium.merge(PlutoNumericStyle),
             fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = heroFg
           )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = secondaryAmountStr,
-            style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary
-          )
+          amountPair.secondary?.let { secondary ->
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = "$secondary in ${homeCurrency.code}",
+              style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+              fontWeight = FontWeight.SemiBold,
+              color = heroFg.copy(alpha = 0.78f)
+            )
+          }
         }
 
         CurrencyBadge(currency = expense.originalCurrency)
@@ -449,20 +444,20 @@ fun ExpenseDetailSheetContent(
           DetailRow(label = "Note", value = expense.note)
         }
 
-        DetailRow(
-          label = "Spent Amount",
-          value = "${expense.originalAmount.format()} (${expense.originalCurrency.code})",
-          isNumeric = true
-        )
-        DetailRow(
-          label = "Reference Amount",
-          value = "${expense.homeAmount.format()} (${homeCurrency.code})",
-          isNumeric = true
-        )
         if (expense.originalCurrency != expense.homeCurrency) {
+          DetailRow(
+            label = "Original Amount",
+            value = "${expense.originalAmount.format()} (${expense.originalCurrency.code})",
+            isNumeric = true
+          )
+          DetailRow(
+            label = "Home Equivalent",
+            value = "${expense.homeAmount.format()} (${homeCurrency.code})",
+            isNumeric = true
+          )
           val formattedRate = formatRateNumber(expense.exchangeRate.rate, expense.homeCurrency)
           DetailRow(
-            label = "Exchange Rate",
+            label = "Historical Rate",
             value = "1 ${expense.originalCurrency.code} = ${expense.homeCurrency.symbol}$formattedRate ${expense.homeCurrency.code}",
             isNumeric = true
           )
@@ -558,18 +553,21 @@ fun ExpenseDetailSheetContent(
     }
 
     // 5. Single Primary Action Bar (Delete & Edit)
-    Row(
+    FlowRow(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 20.dp, vertical = PlutoSpacing.md),
-      horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.md)
+      horizontalArrangement = Arrangement.spacedBy(PlutoSpacing.md),
+      verticalArrangement = Arrangement.spacedBy(PlutoSpacing.sm)
     ) {
       PlutoButton(
         text = "Delete",
         onClick = { showDeleteDialog = true },
         variant = PlutoButtonVariant.DESTRUCTIVE,
         leadingIcon = Icons.Rounded.Delete,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier
+          .weight(1f)
+          .widthIn(min = 128.dp),
         testTag = "expense_detail_delete_button"
       )
 
@@ -577,7 +575,9 @@ fun ExpenseDetailSheetContent(
         text = "Edit",
         onClick = { onEditExpense(expense) },
         leadingIcon = Icons.Rounded.Edit,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier
+          .weight(1f)
+          .widthIn(min = 128.dp),
         testTag = "expense_detail_edit_button"
       )
     }

@@ -6,10 +6,10 @@ import java.util.UUID
  * Represents an individual financial expense transaction.
  *
  * Adheres strictly to the Currency Principle:
- * - [originalAmount]: What the user actually spent in [originalCurrency]. Routine display and sync must never overwrite it; an explicit edit that changes the amount or currency records a new snapshot.
+ * - [originalAmount]: What the user actually spent in [originalCurrency]. This must NEVER be overwritten.
  * - [homeAmount]: Equivalent amount in the user's reference [homeCurrency] at the time of recording or recalculation.
  * - [exchangeRate]: The conversion rate applied (`originalAmount * exchangeRate = homeAmount`).
- * - [exchangeRateSource]: Details of how the rate was obtained ("open_er_api", "offline_cache", etc.). Recorded snapshots are immutable even if the feature that produced them is retired.
+ * - [exchangeRateSource]: Details of how the rate was obtained ("manual", "offline_cache", "api", etc.).
  * - [exchangeRateTimestamp]: The timestamp of the rate used, preserving historical accuracy.
  */
 data class Expense(
@@ -41,7 +41,7 @@ data class Expense(
       "Original money currency (${originalAmount.currency.code}) must match exchange rate fromCurrency (${exchangeRate.fromCurrency.code})"
     }
     require(homeAmount.currency == exchangeRate.toCurrency) {
-      "Reference money currency (${homeAmount.currency.code}) must match exchange rate toCurrency (${exchangeRate.toCurrency.code})"
+      "Home money currency (${homeAmount.currency.code}) must match exchange rate toCurrency (${exchangeRate.toCurrency.code})"
     }
   }
 
@@ -72,7 +72,7 @@ data class Expense(
         "Exchange rate fromCurrency must match original currency"
       }
       require(exchangeRate.toCurrency == homeCurrency) {
-        "Exchange rate toCurrency must match reference currency"
+        "Exchange rate toCurrency must match home currency"
       }
       val convertedHomeAmount = exchangeRate.convert(originalAmount)
       return Expense(

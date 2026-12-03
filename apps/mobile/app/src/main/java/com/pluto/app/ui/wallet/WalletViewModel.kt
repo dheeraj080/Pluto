@@ -250,6 +250,12 @@ class WalletViewModel(
         }
         _events.emit(WalletUiEvent.WalletDeleted(walletId))
         onDeleted()
+      } catch (e: Exception) {
+        _events.emit(
+          WalletUiEvent.ShowMessage(
+            e.message?.takeIf { it.isNotBlank() } ?: "Unable to delete wallet right now."
+          )
+        )
       } finally {
         inFlightDeleteIds.remove(walletId)
       }

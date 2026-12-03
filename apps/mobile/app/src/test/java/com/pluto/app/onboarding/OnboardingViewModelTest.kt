@@ -53,17 +53,14 @@ class FakeUserSettingsRepository(
   override suspend fun updateThemeMode(themeMode: com.pluto.app.domain.model.ThemeMode) {
     state.value = state.value.copy(themeMode = themeMode)
   }
-  override suspend fun updatePersona(persona: com.pluto.app.domain.model.UserPersona) {
-    state.value = state.value.copy(persona = persona)
+  override suspend fun updateDashboardPreset(preset: com.pluto.app.domain.model.DashboardPreset) {
+    state.value = state.value.copy(dashboardPreset = preset)
   }
   override suspend fun updateBudgetCycleType(budgetCycleType: com.pluto.app.domain.model.BudgetCycleType) {
     state.value = state.value.copy(budgetCycleType = budgetCycleType)
   }
-  override suspend fun updateAcademicTermSettings(academicTermSettings: com.pluto.app.domain.model.AcademicTermSettings) {
-    state.value = state.value.copy(academicTermSettings = academicTermSettings)
-  }
-  override suspend fun updateTripSettings(tripSettings: com.pluto.app.domain.model.TripSettings) {
-    state.value = state.value.copy(tripSettings = tripSettings)
+  override suspend fun updateCustomCycleSettings(customCycleSettings: com.pluto.app.domain.model.CustomCycleSettings) {
+    state.value = state.value.copy(customCycleSettings = customCycleSettings)
   }
   override suspend fun updateBiometricLock(enabled: Boolean, timeoutMinutes: Int) {
     state.value = state.value.copy(isBiometricLockEnabled = enabled, autoLockTimeoutMinutes = timeoutMinutes)
@@ -102,11 +99,11 @@ class OnboardingViewModelTest {
   }
 
   @Test
-  fun `initial onboarding state starts at step 1 with 4 steps and defaults to International Student persona`() {
+  fun `initial onboarding state starts at step 1 with 4 steps and defaults to Monthly Budget preset`() {
     val state = viewModel.uiState.value
     assertEquals(1, state.currentStep)
     assertEquals(4, state.totalSteps)
-    assertEquals(com.pluto.app.domain.model.UserPersona.INTERNATIONAL_STUDENT, state.selectedPersona)
+    assertEquals(com.pluto.app.domain.model.DashboardPreset.MONTHLY, state.selectedPreset)
     assertEquals(Currency.USD, state.homeCurrency)
     assertEquals(Currency.EUR, state.destinationCurrency)
     assertEquals(Currency.USD, state.selectedCurrency)
@@ -185,31 +182,25 @@ class OnboardingViewModelTest {
   }
 
   @Test
-  fun `configuring student persona and allowance persists academic term settings`() = runTest {
-    viewModel.onPersonaSelected(com.pluto.app.domain.model.UserPersona.INTERNATIONAL_STUDENT)
-    viewModel.onTermNameChanged("Spring 2027")
-    viewModel.onSemesterAllowanceChanged(BigDecimal("7500.00"))
-    viewModel.onTuitionAndFixedChanged(BigDecimal("2000.00"))
-    viewModel.onTermDaysChanged(100)
+  fun `selecting custom horizon preset persists preset, custom cycle type, and matching layout modules`() = runTest {
+    viewModel.onPresetSelected(com.pluto.app.domain.model.DashboardPreset.CUSTOM_HORIZON)
 
     viewModel.completeOnboarding {}
     advanceUntilIdle()
 
     val saved = fakeRepository.getSettings()
-    assertEquals(com.pluto.app.domain.model.UserPersona.INTERNATIONAL_STUDENT, saved.persona)
-    assertEquals(com.pluto.app.domain.model.BudgetCycleType.ACADEMIC_TERM, saved.budgetCycleType)
-    assertEquals("Spring 2027", saved.academicTermSettings.termName)
-    assertEquals("7500.00", saved.academicTermSettings.totalAllowanceHome.toPlainString())
-    assertEquals("2000.00", saved.academicTermSettings.tuitionAndFixedCommittedHome.toPlainString())
+    assertEquals(com.pluto.app.domain.model.DashboardPreset.CUSTOM_HORIZON, saved.dashboardPreset)
+    assertEquals(com.pluto.app.domain.model.BudgetCycleType.CUSTOM, saved.budgetCycleType)
+    assertEquals(
+      com.pluto.app.domain.model.HomeLayoutPresets.forPreset(com.pluto.app.domain.model.DashboardPreset.CUSTOM_HORIZON),
+      saved.homeModules
+    )
   }
 
   @Test
-  fun `fractional spending caps and term allowance preserve exact decimal values`() = runTest {
+  fun `fractional spending caps preserve exact decimal values`() = runTest {
     viewModel.onDailyCapChanged(BigDecimal("49.99"))
     viewModel.onMonthlyCapChanged(BigDecimal("1499.95"))
-    viewModel.onSemesterAllowanceChanged(BigDecimal("6123.45"))
-    viewModel.onTuitionAndFixedChanged(BigDecimal("1543.21"))
-    viewModel.onTripBudgetChanged(BigDecimal("888.75"))
 
     viewModel.completeOnboarding {}
     advanceUntilIdle()
@@ -217,8 +208,6 @@ class OnboardingViewModelTest {
     val saved = fakeRepository.getSettings()
     assertEquals("49.99", saved.dailySpendingCap?.toPlainString())
     assertEquals("1499.95", saved.monthlySpendingCap?.toPlainString())
-    assertEquals("6123.45", saved.academicTermSettings.totalAllowanceHome.toPlainString())
-    assertEquals("1543.21", saved.academicTermSettings.tuitionAndFixedCommittedHome.toPlainString())
-    assertEquals("888.75", saved.tripSettings.totalTripBudgetHome.toPlainString())
+    assertEquals(com.pluto.app.domain.model.BudgetCycleType.MONTHLY, saved.budgetCycleType)
   }
 }

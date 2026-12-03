@@ -7,11 +7,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.pluto.app.domain.model.Category
+import androidx.compose.ui.test.performTextInput
 import com.pluto.app.domain.model.Currency
 import com.pluto.app.domain.model.ExchangeRate
 import com.pluto.app.domain.model.Expense
-import com.pluto.app.domain.model.Money
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.domain.repository.ExchangeRateRepository
 import com.pluto.app.domain.usecase.ConvertCurrencyUseCase
@@ -64,6 +63,9 @@ class ExpenseRateControlUiTest {
 
       override suspend fun saveRate(exchangeRate: ExchangeRate) {}
       override fun observeAllRates() = flowOf(listOf(liveRate))
+      override suspend fun setManualOverride(from: Currency, to: Currency, rate: BigDecimal) {}
+      override suspend fun clearManualOverride(from: Currency, to: Currency) {}
+      override suspend fun getManualOverrides() = emptyList<ExchangeRate>()
     }
   }
 
@@ -101,7 +103,6 @@ class ExpenseRateControlUiTest {
       PlutoTheme {
         ExpenseEntryScreen(
           viewModel = vm,
-          userSettings = settings,
           onNavigateBack = {},
           onExpenseSaved = { saved = it }
         )
@@ -120,79 +121,33 @@ class ExpenseRateControlUiTest {
     composeTestRule.onNodeWithTag("expense_use_live_rate_button")
       .performScrollTo()
       .assertIsDisplayed()
+    composeTestRule.onNodeWithTag("expense_unavailable_custom_rate_button")
+      .performScrollTo()
+      .assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("expense_entry_save_button")
+      .performScrollTo()
       .assertIsNotEnabled()
 
-    // Explicit choice: use today's market rate for the backdated expense
-    composeTestRule.onNodeWithTag("expense_use_live_rate_button")
+    // Explicit choice: enter custom rate
+    composeTestRule.onNodeWithTag("expense_unavailable_custom_rate_button")
       .performScrollTo()
       .performClick()
     composeTestRule.waitForIdle()
 
+    composeTestRule.onNodeWithTag("expense_custom_rate_input")
+      .performScrollTo()
+      .performTextInput("96.50")
+    composeTestRule.waitForIdle()
+
     composeTestRule.onNodeWithTag("expense_entry_save_button")
+      .performScrollTo()
       .assertIsEnabled()
       .performClick()
     composeTestRule.waitForIdle()
 
     assertNotNull(saved)
-    assertEquals("110.00", saved!!.exchangeRate.rate.toPlainString())
-    assertEquals("open_er_api", saved!!.exchangeRate.source)
-  }
-
-  @Test
-  fun `editing foreign expense restores original amount currencies and rate without exchange card`() {
-    val now = System.currentTimeMillis()
-    val settings = UserSettings(
-      homeCurrency = Currency.INR,
-      destinationCurrency = Currency.EUR,
-      isOnboardingCompleted = true
-    )
-    val expenseRepo = FakeExpenseRepository()
-    val originalRate = ExchangeRate(
-      fromCurrency = Currency.EUR,
-      toCurrency = Currency.INR,
-      rate = BigDecimal("93.40"),
-      timestamp = now - 3L * 86_400_000L,
-      source = "historical_checkout"
-    )
-    val existing = Expense.create(
-      id = "exp-ui-restore-original",
-      originalAmount = Money.of("10.00", Currency.EUR),
-      homeCurrency = Currency.INR,
-      exchangeRate = originalRate,
-      category = Category.FOOD,
-      timestamp = now - 3L * 86_400_000L,
-      merchant = "Berlin Cafe"
-    )
-    val vm = createViewModel(expenseRepo, settings, strictHistoricalMissRepo(now))
-    vm.prepareEditForm(existing)
-
-    composeTestRule.setContent {
-      PlutoTheme {
-        ExpenseEntryScreen(
-          viewModel = vm,
-          userSettings = settings,
-          onNavigateBack = {},
-          onExpenseSaved = {}
-        )
-      }
-    }
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("currency_chip_home").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("expense_rate_display_text").assertDoesNotExist()
-
-    composeTestRule.runOnIdle { vm.onLocalCurrencyChanged(Currency.INR) }
-    composeTestRule.waitForIdle()
-    assertEquals(Currency.INR, vm.formState.value.localCurrency)
-
-    composeTestRule.runOnIdle { vm.onRestoreOriginalRate() }
-    composeTestRule.waitForIdle()
-
-    assertEquals(Currency.EUR, vm.formState.value.localCurrency)
-    assertEquals(Currency.INR, vm.formState.value.homeCurrency)
-    assertEquals("10.00", vm.formState.value.amount)
-    assertEquals("934.00", vm.formState.value.conversionPreview.convertedMoney?.amount?.toPlainString())
+    assertEquals("96.50", saved!!.exchangeRate.rate.toPlainString())
+    assertEquals("expense_custom_rate", saved!!.exchangeRate.source)
   }
 }

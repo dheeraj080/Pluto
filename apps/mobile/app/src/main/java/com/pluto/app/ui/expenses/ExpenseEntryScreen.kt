@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,9 +30,14 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -46,7 +51,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +71,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,19 +79,18 @@ import com.pluto.app.domain.model.Category
 import com.pluto.app.domain.model.Currency
 import com.pluto.app.domain.model.Expense
 import com.pluto.app.domain.model.RecurrenceFrequency
-import com.pluto.app.domain.model.UserSettings
-import com.pluto.app.ui.components.PlutoButton
-import com.pluto.app.ui.components.PlutoButtonVariant
 import com.pluto.app.ui.components.PrimaryActionButton
 import com.pluto.app.ui.theme.PlutoNumericStyle
-import com.pluto.app.ui.theme.PlutoResponsive
 import com.pluto.app.ui.theme.PlutoShapes
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExpenseEntryScreen(
   viewModel: ExpenseViewModel,
-  userSettings: UserSettings,
   onNavigateBack: () -> Unit,
   onOpenLocalCurrencyPicker: () -> Unit = {},
   onExpenseSaved: (Expense) -> Unit,
@@ -98,93 +106,80 @@ fun ExpenseEntryScreen(
 
   var amountTouched by remember(formState.editingExpenseId) { mutableStateOf(false) }
 
-  BoxWithConstraints(
+  Column(
     modifier = modifier
       .fillMaxWidth()
+      .navigationBarsPadding()
       .imePadding()
   ) {
-    val bodyMaxHeight = PlutoResponsive.sheetBodyMaxHeight(maxHeight)
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .weight(1f, fill = false)
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp)
+        .padding(top = 2.dp, bottom = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      ExpenseEntryHeader(
+        isEditing = isEditing,
+        onClose = onNavigateBack
+      )
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-      // Only the form fields scroll; the Save action stays pinned above the keyboard.
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(max = bodyMaxHeight)
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 16.dp)
-          .padding(top = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        ExpenseEntryHeader(
-          isEditing = isEditing,
-          onClose = onNavigateBack
-        )
+      AmountAndCurrencySection(
+        formState = formState,
+        showAmountError = amountTouched && !formState.isValidAmount,
+        onAmountChanged = {
+          amountTouched = true
+          viewModel.onAmountChanged(it)
+        },
+        onOpenLocalCurrencyPicker = onOpenLocalCurrencyPicker,
+        onToggleCustomRate = viewModel::onToggleCustomRate,
+        onCustomRateInputChanged = viewModel::onCustomRateInputChanged,
+        onRetryRate = viewModel::refreshLiveExchangeRate
+      )
 
-        AmountAndCurrencySection(
-          formState = formState,
-          showAmountError = amountTouched && !formState.isValidAmount,
-          onAmountChanged = {
-            amountTouched = true
-            viewModel.onAmountChanged(it)
-          },
-          onOpenLocalCurrencyPicker = onOpenLocalCurrencyPicker
-        )
+      DateAndTimeConsolidatedRow(
+        transactionDateMillis = formState.transactionDateMillis,
+        onDateTimeChanged = viewModel::onDateChanged
+      )
 
-        ExpenseDateRow(
-          transactionDateMillis = formState.transactionDateMillis,
-          onDateChanged = viewModel::onDateChanged
-        )
+      CategorySelectorSection(
+        selectedCategory = formState.category,
+        onCategorySelected = viewModel::onCategoryChanged
+      )
 
-        if (formState.requiresExplicitRateChoice) {
-          RateUnavailableRescueSection(
-            isRefreshing = formState.isRefreshingRate,
-            onUseMarketRate = viewModel::refreshLiveExchangeRate
+      OptionalDetailsSection(
+        merchant = formState.merchant,
+        note = formState.note,
+        receiptUri = formState.receiptUri,
+        onMerchantChanged = viewModel::onMerchantChanged,
+        onNoteChanged = viewModel::onNoteChanged,
+        onPickReceipt = {
+          photoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
           )
+        },
+        onClearReceipt = viewModel::onClearReceipt
+      )
+
+      RecurringTransactionSection(
+        isRecurring = formState.isRecurring,
+        frequency = formState.recurrenceFrequency,
+        onRecurringToggled = viewModel::onRecurringToggled,
+        onFrequencyChanged = viewModel::onRecurrenceFrequencyChanged
+      )
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      SaveFooterSection(
+        formState = formState,
+        isEditing = isEditing,
+        onSave = {
+          amountTouched = true
+          viewModel.saveExpense(onSuccess = onExpenseSaved)
         }
-
-        CategorySelectorSection(
-          selectedCategory = formState.category,
-          onCategorySelected = viewModel::onCategoryChanged
-        )
-
-        OptionalDetailsSection(
-          merchant = formState.merchant,
-          note = formState.note,
-          receiptUri = formState.receiptUri,
-          onMerchantChanged = viewModel::onMerchantChanged,
-          onNoteChanged = viewModel::onNoteChanged,
-          onPickReceipt = {
-            photoPickerLauncher.launch(
-              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-          },
-          onClearReceipt = viewModel::onClearReceipt
-        )
-
-        RecurringTransactionSection(
-          isRecurring = formState.isRecurring,
-          frequency = formState.recurrenceFrequency,
-          onRecurringToggled = viewModel::onRecurringToggled,
-          onFrequencyChanged = viewModel::onRecurrenceFrequencyChanged
-        )
-      }
-
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 16.dp)
-          .padding(bottom = 16.dp)
-      ) {
-        SaveFooterSection(
-          formState = formState,
-          isEditing = isEditing,
-          onSave = {
-            amountTouched = true
-            viewModel.saveExpense(onSuccess = onExpenseSaved)
-          }
-        )
-      }
+      )
     }
   }
 }
@@ -199,14 +194,13 @@ private fun ExpenseEntryHeader(
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically
   ) {
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = if (isEditing) "Edit Expense" else "Log Expense",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface
-      )
-    }
+    Text(
+      text = if (isEditing) "Edit Expense" else "Log Expense",
+      style = MaterialTheme.typography.titleLarge,
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.weight(1f)
+    )
 
     IconButton(
       onClick = onClose,
@@ -237,93 +231,368 @@ private fun AmountAndCurrencySection(
   formState: ExpenseEntryFormState,
   showAmountError: Boolean,
   onAmountChanged: (String) -> Unit,
-  onOpenLocalCurrencyPicker: () -> Unit
+  onOpenLocalCurrencyPicker: () -> Unit,
+  onToggleCustomRate: (Boolean) -> Unit,
+  onCustomRateInputChanged: (String) -> Unit,
+  onRetryRate: () -> Unit
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp)
-  ) {
-    CurrencySelectorPill(
-      currency = formState.localCurrency,
-      containerColor = MaterialTheme.colorScheme.primaryContainer,
-      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-      showDropdown = true,
-      onClick = onOpenLocalCurrencyPicker,
-      modifier = Modifier.testTag("expense_currency_selector")
-    )
+  val preview = formState.conversionPreview
+  val isForeign = formState.localCurrency != formState.homeCurrency
 
-    OutlinedTextField(
-      value = formState.amount,
-      onValueChange = onAmountChanged,
-      modifier = Modifier
-        .weight(1f)
-        .testTag("expense_entry_amount_input"),
-      placeholder = { Text(formState.localCurrency.zeroPlaceholder()) },
-      label = { Text("Amount (${formState.localCurrency.symbol}) *") },
-      isError = showAmountError,
-      supportingText = if (showAmountError) {
-        { Text("Enter an amount greater than 0") }
-      } else null,
-      singleLine = true,
-      keyboardOptions = KeyboardOptions(
-        keyboardType = if (formState.localCurrency.decimalPlaces == 0) {
-          KeyboardType.Number
-        } else {
-          KeyboardType.Decimal
-        }
-      ),
-      textStyle = MaterialTheme.typography.titleLarge.merge(PlutoNumericStyle)
-        .copy(fontWeight = FontWeight.Bold),
-      shape = PlutoShapes.large
-    )
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      CurrencySelectorPill(
+        currency = formState.localCurrency,
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        showDropdown = true,
+        onClick = onOpenLocalCurrencyPicker,
+        modifier = Modifier.testTag("expense_currency_selector")
+      )
+
+      OutlinedTextField(
+        value = formState.amount,
+        onValueChange = onAmountChanged,
+        modifier = Modifier
+          .weight(1f)
+          .testTag("expense_entry_amount_input"),
+        placeholder = { Text(formState.localCurrency.zeroPlaceholder()) },
+        label = { Text("Amount (${formState.localCurrency.symbol}) *") },
+        isError = showAmountError,
+        supportingText = if (showAmountError) {
+          { Text("Enter an amount greater than 0") }
+        } else null,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+          keyboardType = if (formState.localCurrency.decimalPlaces == 0) {
+            KeyboardType.Number
+          } else {
+            KeyboardType.Decimal
+          }
+        ),
+        textStyle = MaterialTheme.typography.titleLarge.merge(PlutoNumericStyle)
+          .copy(fontWeight = FontWeight.Bold),
+        shape = PlutoShapes.large
+      )
+    }
+
+    if (isForeign) {
+      ConvertedAmountLine(preview = preview)
+
+      if (!preview.isLoading && (preview.isRateUnavailable || formState.isCustomRateActive)) {
+        RateFallbackSection(
+          formState = formState,
+          onRetryRate = onRetryRate,
+          onToggleCustomRate = onToggleCustomRate,
+          onCustomRateInputChanged = onCustomRateInputChanged
+        )
+      }
+    }
   }
 }
 
 @Composable
-private fun RateUnavailableRescueSection(
-  isRefreshing: Boolean,
-  onUseMarketRate: () -> Unit
-) {
-  Surface(
-    shape = PlutoShapes.medium,
-    color = MaterialTheme.colorScheme.errorContainer,
+private fun ConvertedAmountLine(preview: ConversionPreviewState) {
+  Row(
     modifier = Modifier
       .fillMaxWidth()
-      .testTag("expense_rate_rescue_container")
+      .padding(end = 4.dp),
+    horizontalArrangement = Arrangement.End,
+    verticalAlignment = Alignment.CenterVertically
   ) {
-    Column(
-      modifier = Modifier.padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    when {
+      preview.isLoading -> {
+        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(
+          text = "Converting…",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+
+      preview.isRateUnavailable -> Text(
+        text = "Rate unavailable",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.testTag("expense_converted_amount_text")
+      )
+
+      preview.convertedMoney != null -> Text(
+        text = "≈ ${preview.convertedMoney.format()}",
+        style = MaterialTheme.typography.titleSmall.merge(PlutoNumericStyle),
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("expense_converted_amount_text")
+      )
+
+      else -> Text(
+        text = "≈ —",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RateFallbackSection(
+  formState: ExpenseEntryFormState,
+  onRetryRate: () -> Unit,
+  onToggleCustomRate: (Boolean) -> Unit,
+  onCustomRateInputChanged: (String) -> Unit
+) {
+  val isHistoricalMiss = formState.isPriorDayTransaction
+  val isRateUnavailable = formState.conversionPreview.isRateUnavailable
+
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (isRateUnavailable) {
       Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
       ) {
         Icon(
           imageVector = Icons.Rounded.WarningAmber,
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.onErrorContainer,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier.size(16.dp)
+        )
+        Text(
+          text = if (isHistoricalMiss) {
+            "No historical rate for this date. Enter a custom rate or use today's live rate."
+          } else {
+            "Rate unavailable offline. Retry or enter a custom rate."
+          },
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("expense_rate_unavailable_message")
+        )
+      }
+    }
+
+    if (!formState.isCustomRateActive) {
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        TextButton(
+          onClick = { onToggleCustomRate(true) },
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("expense_unavailable_custom_rate_button")
+        ) {
+          Text("Custom rate")
+        }
+        TextButton(
+          onClick = onRetryRate,
+          enabled = !formState.isRefreshingRate,
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag(
+              if (isHistoricalMiss) "expense_use_live_rate_button" else "expense_retry_rate_button"
+            )
+        ) {
+          Text(if (isHistoricalMiss) "Use live rate" else "Retry")
+        }
+      }
+    } else {
+      OutlinedTextField(
+        value = formState.customRateInput,
+        onValueChange = onCustomRateInputChanged,
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("expense_custom_rate_input"),
+        label = { Text("1 ${formState.localCurrency.code} = ? ${formState.homeCurrency.code}") },
+        placeholder = { Text("e.g. 1.0850") },
+        singleLine = true,
+        isError = formState.customRateError != null,
+        supportingText = if (formState.customRateError != null) {
+          { Text(formState.customRateError ?: "") }
+        } else null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        textStyle = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+        shape = PlutoShapes.medium
+      )
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(
+          onClick = { onToggleCustomRate(false) },
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("expense_reset_rate_button")
+        ) {
+          Text("Reset rate")
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateAndTimeConsolidatedRow(
+  transactionDateMillis: Long,
+  onDateTimeChanged: (Long) -> Unit
+) {
+  var showDatePicker by remember { mutableStateOf(false) }
+  var showTimePicker by remember { mutableStateOf(false) }
+
+  val calendar = remember(transactionDateMillis) {
+    Calendar.getInstance().apply { timeInMillis = transactionDateMillis }
+  }
+  val dateLabel = remember(transactionDateMillis) {
+    SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(transactionDateMillis))
+  }
+  val timeLabel = remember(transactionDateMillis) {
+    SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(transactionDateMillis))
+  }
+
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("expense_datetime_row"),
+    shape = PlutoShapes.large,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 8.dp, vertical = 4.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Row(
+        modifier = Modifier
+          .weight(1f)
+          .minimumInteractiveComponentSize()
+          .clip(PlutoShapes.medium)
+          .clickable(role = Role.Button) { showDatePicker = true }
+          .padding(horizontal = 8.dp, vertical = 10.dp)
+          .testTag("expense_date_picker_button"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.CalendarMonth,
+          contentDescription = "Select Date",
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(18.dp)
         )
         Text(
-          text = "A market rate is needed to save this entry.",
-          style = MaterialTheme.typography.bodySmall,
+          text = dateLabel,
+          style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
           fontWeight = FontWeight.Medium,
-          color = MaterialTheme.colorScheme.onErrorContainer,
-          modifier = Modifier.testTag("expense_rate_unavailable_message")
+          color = MaterialTheme.colorScheme.onSurface
         )
       }
 
-      PlutoButton(
-        text = "Use today's market rate",
-        onClick = onUseMarketRate,
-        modifier = Modifier.fillMaxWidth(),
-        variant = PlutoButtonVariant.OUTLINED,
-        isLoading = isRefreshing,
-        testTag = "expense_use_live_rate_button"
-      )
+      Row(
+        modifier = Modifier
+          .minimumInteractiveComponentSize()
+          .clip(PlutoShapes.medium)
+          .clickable(role = Role.Button) { showTimePicker = true }
+          .padding(horizontal = 8.dp, vertical = 10.dp)
+          .testTag("expense_time_picker_button"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Schedule,
+          contentDescription = "Select Time",
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(18.dp)
+        )
+        Text(
+          text = timeLabel,
+          style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
+          fontWeight = FontWeight.Medium,
+          color = MaterialTheme.colorScheme.onSurface
+        )
+      }
     }
+  }
+
+  if (showDatePicker) {
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = transactionDateMillis)
+    DatePickerDialog(
+      onDismissRequest = { showDatePicker = false },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            datePickerState.selectedDateMillis?.let { pickedDateMillis ->
+              val pickedCal = Calendar.getInstance().apply { timeInMillis = pickedDateMillis }
+              val updated = Calendar.getInstance().apply {
+                set(Calendar.YEAR, pickedCal.get(Calendar.YEAR))
+                set(Calendar.MONTH, pickedCal.get(Calendar.MONTH))
+                set(Calendar.DAY_OF_MONTH, pickedCal.get(Calendar.DAY_OF_MONTH))
+                set(Calendar.HOUR_OF_DAY, calendar.get(Calendar.HOUR_OF_DAY))
+                set(Calendar.MINUTE, calendar.get(Calendar.MINUTE))
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+              }
+              onDateTimeChanged(updated.timeInMillis)
+            }
+            showDatePicker = false
+          }
+        ) {
+          Text("OK")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDatePicker = false }) {
+          Text("Cancel")
+        }
+      }
+    ) {
+      DatePicker(state = datePickerState)
+    }
+  }
+
+  if (showTimePicker) {
+    val timePickerState = rememberTimePickerState(
+      initialHour = calendar.get(Calendar.HOUR_OF_DAY),
+      initialMinute = calendar.get(Calendar.MINUTE),
+      is24Hour = false
+    )
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = { showTimePicker = false },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val updated = Calendar.getInstance().apply {
+              timeInMillis = transactionDateMillis
+              set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+              set(Calendar.MINUTE, timePickerState.minute)
+              set(Calendar.SECOND, 0)
+              set(Calendar.MILLISECOND, 0)
+            }
+            onDateTimeChanged(updated.timeInMillis)
+            showTimePicker = false
+          }
+        ) {
+          Text("OK")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showTimePicker = false }) {
+          Text("Cancel")
+        }
+      },
+      text = {
+        TimePicker(state = timePickerState)
+      }
+    )
   }
 }
 
@@ -341,12 +610,11 @@ private fun CategorySelectorSection(
     )
 
     Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       modifier = Modifier
         .fillMaxWidth()
         .horizontalScroll(rememberScrollState())
-        .testTag("expense_entry_category_list"),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically
+        .testTag("expense_entry_category_list")
     ) {
       Category.DEFAULT_CATEGORIES.forEach { category ->
         PlutoFilterChip(
@@ -356,7 +624,6 @@ private fun CategorySelectorSection(
           testTag = "category_chip_${category.id}"
         )
       }
-      Spacer(modifier = Modifier.width(2.dp))
     }
   }
 }
@@ -413,7 +680,8 @@ private fun OptionalDetailsSection(
     Surface(
       modifier = Modifier.fillMaxWidth(),
       shape = PlutoShapes.large,
-      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+      color = MaterialTheme.colorScheme.surface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
       Row(
         modifier = Modifier
@@ -502,16 +770,16 @@ private fun RecurringTransactionSection(
       .testTag("expense_recurring_container"),
     shape = PlutoShapes.large,
     color = if (isRecurring) {
-      MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+      MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
     } else {
-      MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+      MaterialTheme.colorScheme.surface
     },
     border = BorderStroke(
       1.dp,
       if (isRecurring) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+        MaterialTheme.colorScheme.primary
       } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+        MaterialTheme.colorScheme.outline
       }
     )
   ) {
@@ -686,6 +954,7 @@ internal fun CurrencySelectorPill(
   Surface(
     shape = PlutoShapes.large,
     color = containerColor,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     modifier = modifier
       .minimumInteractiveComponentSize()
       .clickable(role = Role.Button, onClick = onClick)
@@ -724,8 +993,10 @@ private fun PlutoFilterChip(
   label: String,
   testTag: String,
   colors: SelectableChipColors = FilterChipDefaults.filterChipColors(
-    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+    containerColor = MaterialTheme.colorScheme.surface,
+    labelColor = MaterialTheme.colorScheme.onSurface,
+    selectedContainerColor = MaterialTheme.colorScheme.primary,
+    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
   )
 ) {
   FilterChip(
@@ -739,6 +1010,12 @@ private fun PlutoFilterChip(
     },
     shape = PlutoShapes.medium,
     colors = colors,
+    border = FilterChipDefaults.filterChipBorder(
+      enabled = true,
+      selected = selected,
+      borderColor = MaterialTheme.colorScheme.outline,
+      selectedBorderColor = MaterialTheme.colorScheme.primary
+    ),
     modifier = Modifier
       .heightIn(min = 48.dp)
       .minimumInteractiveComponentSize()

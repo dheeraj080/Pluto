@@ -21,8 +21,8 @@ import java.util.concurrent.TimeUnit
  * Background WorkManager worker responsible for prefetching fresh foreign exchange rates
  * for active currency pairs and popular global currencies.
  *
- * Runs with battery-not-low and network-connected constraints so rates are cached in Room
- * and memory for offline use when the app opens.
+ * Runs with battery-not-low and network-connected constraints so that users always have
+ * instantaneous, offline-ready rates cached in Room and memory when opening the app.
  */
 class ExchangeRateSyncWorker(
   appContext: Context,
@@ -35,6 +35,7 @@ class ExchangeRateSyncWorker(
       val apiService = ExchangeRateApiClient.apiService
       val repository = OfflineFirstExchangeRateRepository(
         dao = database.exchangeRateDao(),
+        manualDao = database.manualExchangeRateDao(),
         apiService = apiService
       )
       val userSettingsRepository = SharedPreferencesUserSettingsRepository(applicationContext)
@@ -43,10 +44,10 @@ class ExchangeRateSyncWorker(
       val homeCurrency = settings.homeCurrency
       val destinationCurrency = settings.destinationCurrency
 
-      // 1. Prefetch the active currency pair
+      // 1. Prefetch active currency pair
       repository.getRate(homeCurrency, destinationCurrency, allowOfflineCache = false)
 
-      // 2. Prefetch common global currencies to keep the offline matrix warm
+      // 2. Prefetch primary global currencies to ensure warm offline matrix
       val globalCurrencies = listOf(
         Currency.USD,
         Currency.EUR,

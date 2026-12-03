@@ -61,8 +61,8 @@ import java.math.RoundingMode
  * and manage threshold warning push notifications.
  *
  * Displays values in both:
- * 1. Primary: primary currency
- * 2. Secondary: reference currency
+ * 1. Primary: Trip Currency (Current country)
+ * 2. Secondary: Home Currency
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -153,7 +153,8 @@ fun SafeToSpendThresholdDialog(
         // Dual-currency preview badge
         Surface(
           shape = PlutoShapes.medium,
-          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(
@@ -164,20 +165,20 @@ fun SafeToSpendThresholdDialog(
               text = "Threshold Dual-Currency Preview:",
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onPrimaryContainer
+              color = MaterialTheme.colorScheme.onSurface
             )
-            val homePreview = "${homeCurrency.symbol}${thresholdInput.ifBlank { "0" }} ${homeCurrency.code} (reference)"
-            val tripPreview = convertedTripAmountText?.let { "≈ $it (primary currency)" } ?: "≈ in ${destCurrency.code}"
+            val homePreview = "${homeCurrency.symbol}${thresholdInput.ifBlank { "0" }} ${homeCurrency.code} (Home)"
+            val tripPreview = convertedTripAmountText?.let { "≈ $it (Trip Currency)" } ?: "≈ in ${destCurrency.code}"
             Text(
-              text = "1. Primary: $tripPreview",
+              text = "1. Trip: $tripPreview",
               style = MaterialTheme.typography.bodyMedium.merge(PlutoNumericStyle),
               fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onPrimaryContainer
+              color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-              text = "2. Reference: $homePreview",
+              text = "2. Home: $homePreview",
               style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
-              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+              color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
         }

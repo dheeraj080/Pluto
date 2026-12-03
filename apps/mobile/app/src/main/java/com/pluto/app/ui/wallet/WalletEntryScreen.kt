@@ -1,8 +1,10 @@
 package com.pluto.app.ui.wallet
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,34 +37,60 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pluto.app.domain.model.Currency
+import com.pluto.app.domain.model.Money
 import com.pluto.app.domain.model.UserSettings
 import com.pluto.app.ui.components.PlutoCard
 import com.pluto.app.ui.components.PrimaryActionButton
 import com.pluto.app.ui.theme.PlutoNumericStyle
 import com.pluto.app.ui.theme.PlutoShapes
 import com.pluto.app.ui.theme.PlutoSpacing
+import java.math.BigDecimal
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WalletEntryScreen(
   viewModel: WalletViewModel,
   userSettings: UserSettings? = null,
+  onGetConversionRate: (suspend (Currency, Currency) -> BigDecimal?)? = null,
   onNavigateBack: () -> Unit,
   onOpenCurrencyPicker: (Currency) -> Unit,
   modifier: Modifier = Modifier
 ) {
   val formState by viewModel.formState.collectAsStateWithLifecycle()
   val isEditing = formState.isEditing
+  val homeCurrency = userSettings?.homeCurrency
+  var homeRate by remember { mutableStateOf<BigDecimal?>(null) }
+  LaunchedEffect(formState.currency, homeCurrency, onGetConversionRate) {
+    homeRate = when {
+      homeCurrency == null -> null
+      formState.currency == homeCurrency -> BigDecimal.ONE
+      else -> onGetConversionRate?.invoke(formState.currency, homeCurrency)?.takeIf { it > BigDecimal.ZERO }
+    }
+  }
+  val balanceHome = remember(formState.balance, formState.currency, homeCurrency, homeRate) {
+    val parsed = formState.balance.trim().toBigDecimalOrNull() ?: return@remember null
+    val target = homeCurrency ?: return@remember null
+    val rate = homeRate ?: return@remember null
+    if (formState.currency == target) null else Money.of(parsed.multiply(rate), target)
+  }
 
   Column(
     modifier = modifier
@@ -88,7 +116,7 @@ fun WalletEntryScreen(
           color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-          text = "Holdings & Currency Accounts",
+          text = "Holdings & Travel Cash Account",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -102,14 +130,15 @@ fun WalletEntryScreen(
       ) {
         Surface(
           shape = CircleShape,
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier.size(32.dp)
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
               imageVector = Icons.Rounded.Close,
               contentDescription = "Close",
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              tint = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.size(18.dp)
             )
           }
@@ -127,79 +156,125 @@ fun WalletEntryScreen(
     PlutoCard(
       modifier = Modifier.fillMaxWidth(),
       shape = PlutoShapes.extraLarge,
-      containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+      containerColor = MaterialTheme.colorScheme.surface,
+      borderColor = MaterialTheme.colorScheme.outline
     ) {
       Column(modifier = Modifier.padding(18.dp)) {
         Text(
           text = "HOLDING BALANCE",
           style = MaterialTheme.typography.labelSmall,
           fontWeight = FontWeight.Bold,
+          letterSpacing = 0.9.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-          // Currency selector pill
-          Surface(
-            shape = PlutoShapes.large,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier
-              .clickable(enabled = !isEditing) { onOpenCurrencyPicker(formState.currency) }
-              .testTag("wallet_currency_selector")
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-              verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+          val fontScale = LocalDensity.current.fontScale
+          val stackInputs = maxWidth < 340.dp || fontScale >= 1.3f
+
+          val currencySelector: @Composable () -> Unit = {
+            Surface(
+              shape = PlutoShapes.large,
+              color = MaterialTheme.colorScheme.surfaceVariant,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .semantics {
+                  contentDescription = if (isEditing) {
+                    "Currency ${formState.currency.code}, locked while editing"
+                  } else {
+                    "Select wallet currency, currently ${formState.currency.code}"
+                  }
+                }
+                .clickable(
+                  enabled = !isEditing,
+                  role = Role.Button
+                ) { onOpenCurrencyPicker(formState.currency) }
+                .testTag("wallet_currency_selector")
             ) {
-              if (formState.currency.flagEmoji.isNotBlank()) {
-                Text(text = formState.currency.flagEmoji, fontSize = 20.sp)
-                Spacer(modifier = Modifier.width(6.dp))
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                if (formState.currency.flagEmoji.isNotBlank()) {
+                  Text(text = formState.currency.flagEmoji, fontSize = 20.sp)
+                  Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                  text = formState.currency.code,
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!isEditing) {
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Icon(
+                    imageVector = Icons.Rounded.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                  )
+                }
               }
-              Text(
-                text = formState.currency.code,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+            }
+          }
+
+          val balanceField: @Composable (Modifier) -> Unit = { fieldModifier ->
+            Column(modifier = fieldModifier) {
+              OutlinedTextField(
+                value = formState.balance,
+                onValueChange = viewModel::onBalanceChanged,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("wallet_balance_input"),
+                placeholder = { Text(formState.currency.zeroPlaceholder()) },
+                label = { Text("Balance (${formState.currency.symbol})") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                  keyboardType = if (formState.currency.decimalPlaces == 0) KeyboardType.Number else KeyboardType.Decimal
+                ),
+                textStyle = MaterialTheme.typography.headlineMedium.merge(PlutoNumericStyle).copy(fontWeight = FontWeight.Bold),
+                shape = PlutoShapes.large
               )
-              if (!isEditing) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                  imageVector = Icons.Rounded.ArrowDropDown,
-                  contentDescription = "Select Currency",
-                  tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                  modifier = Modifier.size(20.dp)
+              balanceHome?.let { home ->
+                Text(
+                  text = "≈ ${home.format()} in ${home.currency.code}",
+                  style = MaterialTheme.typography.bodySmall.merge(PlutoNumericStyle),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier
+                    .padding(top = 4.dp)
+                    .testTag("wallet_balance_home_preview")
                 )
               }
             }
           }
 
-          OutlinedTextField(
-            value = formState.balance,
-            onValueChange = viewModel::onBalanceChanged,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("wallet_balance_input"),
-            placeholder = { Text(formState.currency.zeroPlaceholder()) },
-            label = { Text("Balance (${formState.currency.symbol})") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-              keyboardType = if (formState.currency.decimalPlaces == 0) KeyboardType.Number else KeyboardType.Decimal
-            ),
-            textStyle = MaterialTheme.typography.headlineMedium.merge(PlutoNumericStyle).copy(fontWeight = FontWeight.Bold),
-            shape = PlutoShapes.large
-          )
+          if (stackInputs) {
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+              currencySelector()
+              balanceField(Modifier.fillMaxWidth())
+            }
+          } else {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+              currencySelector()
+              balanceField(Modifier.weight(1f))
+            }
+          }
         }
       }
     }
 
-    // Quick Currency Switcher Chips (Default: Primary Spending Currency)
+    // Quick Currency Switcher Chips (Default: Visiting Local Currency)
     val visitingCurrency = userSettings?.destinationCurrency
-    val homeCurrency = userSettings?.homeCurrency
 
     if (!isEditing && visitingCurrency != null && homeCurrency != null) {
       FlowRow(
@@ -214,19 +289,30 @@ fun WalletEntryScreen(
           modifier = Modifier.align(Alignment.CenterVertically)
         )
 
+        val visitingSelected = formState.currency.code.equals(visitingCurrency.code, ignoreCase = true)
         FilterChip(
-          selected = formState.currency.code.equals(visitingCurrency.code, ignoreCase = true),
+          selected = visitingSelected,
           onClick = { viewModel.onCurrencyChanged(visitingCurrency) },
           label = {
             Text(
-              "${visitingCurrency.flagEmoji} ${visitingCurrency.code} (Primary)",
+              "${visitingCurrency.flagEmoji} ${visitingCurrency.code} (Visiting)",
               style = MaterialTheme.typography.labelSmall
             )
           },
           shape = PlutoShapes.medium,
           colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurface
+          ),
+          border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = visitingSelected,
+            borderColor = MaterialTheme.colorScheme.outline,
+            selectedBorderColor = MaterialTheme.colorScheme.primary,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.dp
           ),
           modifier = Modifier
             .heightIn(min = 48.dp)
@@ -234,19 +320,30 @@ fun WalletEntryScreen(
             .testTag("wallet_currency_chip_visiting")
         )
 
+        val homeSelected = formState.currency.code.equals(homeCurrency.code, ignoreCase = true)
         FilterChip(
-          selected = formState.currency.code.equals(homeCurrency.code, ignoreCase = true),
+          selected = homeSelected,
           onClick = { viewModel.onCurrencyChanged(homeCurrency) },
           label = {
             Text(
-              "${homeCurrency.flagEmoji} ${homeCurrency.code} (Reference)",
+              "${homeCurrency.flagEmoji} ${homeCurrency.code} (Home)",
               style = MaterialTheme.typography.labelSmall
             )
           },
           shape = PlutoShapes.medium,
           colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurface
+          ),
+          border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = homeSelected,
+            borderColor = MaterialTheme.colorScheme.outline,
+            selectedBorderColor = MaterialTheme.colorScheme.primary,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.dp
           ),
           modifier = Modifier
             .heightIn(min = 48.dp)
