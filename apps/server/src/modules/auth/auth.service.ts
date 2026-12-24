@@ -207,7 +207,15 @@ export class AuthService {
   ): Promise<AuthResponseDto> {
     const tokenHash = this.hashToken(refreshToken);
 
-    return this.prisma.$transaction(async (tx) => {
+    // The transaction returns an outcome rather than throwing for replay
+    // detection and the concurrent-rotation race: a throw inside the callback
+    // rolls the transaction back, which would undo the revoke-all-sessions
+    // write. Unauthorized is thrown after the transaction commits instead.
+    type RefreshOutcome =
+      | { ok: true; response: AuthResponseDto }
+      | { ok: false; reason: 'not_found' | 'reuse' | 'expired' };
+
+    const outcome = await this.prisma.$transaction(async (tx): Promise<RefreshOutcome> => {
       const session = await tx.refreshSession.findUnique({
         where: { tokenHash },
         include: { user: true },
@@ -215,26 +223,22 @@ export class AuthService {
 
       // Check if session exists
       if (!session) {
-        this.logger.warn('Refresh session not found for provided token');
-        throw new UnauthorizedException('Invalid or expired refresh token');
+        return { ok: false, reason: 'not_found' };
       }
 
-      // Replay detection: If token is already revoked, revoke all sessions for this user
+      // Replay detection: a revoked token was presented again. Revoke every
+      // session for the user and commit that before rejecting the request.
       if (session.isRevoked) {
-        this.logger.warn(
-          `Security alert: Revoked refresh token replay detected for user ${session.userId}. Revoking all sessions.`,
-        );
         await tx.refreshSession.updateMany({
           where: { userId: session.userId },
           data: { isRevoked: true },
         });
-        throw new UnauthorizedException('Refresh token reuse detected. Please log in again.');
+        return { ok: false, reason: 'reuse' };
       }
 
       // Check expiration
       if (new Date() > session.expiresAt) {
-        this.logger.warn(`Refresh session expired for user ${session.userId}`);
-        throw new UnauthorizedException('Refresh token has expired');
+        return { ok: false, reason: 'expired' };
       }
 
       // Atomic conditional revocation: only update if STILL unrevoked
@@ -246,16 +250,14 @@ export class AuthService {
         data: { isRevoked: true },
       });
 
-      // If count is 0, another concurrent request already revoked it: trigger replay defense
+      // If count is 0, a concurrent request already rotated this token.
+      // Treat it as reuse and revoke all sessions for the user.
       if (revokeResult.count === 0) {
-        this.logger.warn(
-          `Security alert: Concurrent refresh token race detected for user ${session.userId}. Revoking all sessions.`,
-        );
         await tx.refreshSession.updateMany({
           where: { userId: session.userId },
           data: { isRevoked: true },
         });
-        throw new UnauthorizedException('Refresh token reuse detected. Please log in again.');
+        return { ok: false, reason: 'reuse' };
       }
 
       const newRawRefreshToken = this.generateRawRefreshToken();
@@ -286,20 +288,40 @@ export class AuthService {
       );
 
       return {
-        accessToken,
-        expiresIn: this.parseTtlToSeconds(this.accessTokenTtl),
-        refreshToken: newRawRefreshToken,
-        user: {
-          id: session.user.id,
-          email: session.user.email,
-          name: session.user.name,
-          avatarUrl: session.user.avatarUrl,
-          baseCurrency: session.user.baseCurrency,
-          plan: session.user.plan,
-          createdAt: session.user.createdAt,
+        ok: true,
+        response: {
+          accessToken,
+          expiresIn: this.parseTtlToSeconds(this.accessTokenTtl),
+          refreshToken: newRawRefreshToken,
+          user: {
+            id: session.user.id,
+            email: session.user.email,
+            name: session.user.name,
+            avatarUrl: session.user.avatarUrl,
+            baseCurrency: session.user.baseCurrency,
+            plan: session.user.plan,
+            createdAt: session.user.createdAt,
+          },
         },
       };
     });
+
+    if (!outcome.ok) {
+      if (outcome.reason === 'not_found') {
+        this.logger.warn('Refresh session not found for provided token');
+        throw new UnauthorizedException('Invalid or expired refresh token');
+      }
+      if (outcome.reason === 'expired') {
+        this.logger.warn('Refresh session expired');
+        throw new UnauthorizedException('Refresh token has expired');
+      }
+      this.logger.warn(
+        'Security alert: Revoked or concurrently rotated refresh token replay detected. All sessions revoked.',
+      );
+      throw new UnauthorizedException('Refresh token reuse detected. Please log in again.');
+    }
+
+    return outcome.response;
   }
 
   /**

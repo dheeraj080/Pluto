@@ -283,11 +283,13 @@ export class SyncPushResponseDto {
 
 export class SyncPullQueryDto {
   @ApiPropertyOptional({
-    description: 'Return changes strictly after this ISO timestamp; omit for a full snapshot',
-    example: '2026-10-10T09:00:00.000Z',
+    description:
+      'Opaque cursor returned by a previous pull (or a legacy ISO timestamp); omit for a full snapshot',
+    example: '2026-10-10T09:00:00.000Z|f47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
   @IsOptional()
-  @IsDateString()
+  @IsString()
+  @MaxLength(128)
   since?: string;
 }
 
@@ -338,7 +340,7 @@ export class SyncPullResponseDto {
 
   @ApiProperty({
     description: 'Opaque cursor to pass as `since` on the next pull',
-    example: '2026-10-10T09:00:00.000Z',
+    example: '2026-10-10T09:00:00.000Z|f47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
   cursor!: string;
 

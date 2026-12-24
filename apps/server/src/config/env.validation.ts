@@ -84,7 +84,17 @@ export const envSchema = z
     // Frankfurter v2 almost entirely quotes; pin a narrower list if your
     // provider is smaller.
     SUPPORTED_CURRENCIES: z.string().default(DEFAULT_SUPPORTED_CURRENCIES.join(',')),
-    EXCHANGE_RATE_SCHEDULE: z.string().default('0 4 * * *'), // Default 4 AM UTC daily
+    EXCHANGE_RATE_SCHEDULE: z
+      .string()
+      .trim()
+      .default('0 4 * * *')
+      .refine(
+        (value) => {
+          const fields = value.split(/\s+/).filter(Boolean);
+          return fields.length === 5 || fields.length === 6;
+        },
+        { message: 'EXCHANGE_RATE_SCHEDULE must be a 5- or 6-field cron expression' },
+      ), // Default 4 AM UTC daily
     // Shared secret for POST /v1/rates/sync — the external trigger used where the
     // in-process cron cannot be relied on (an idle/spun-down instance runs no
     // crons). Empty disables the route entirely (it 404s), so an unconfigured

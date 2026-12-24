@@ -337,8 +337,9 @@ export class BackupsService {
     userId: string,
     backupId: string,
   ): Promise<{ success: boolean; message: string }> {
-    this.assertStorageEnabled();
-
+    // Deleting the record is allowed even when storage is disabled: there is
+    // no object to remove in that case, and users must still be able to clear
+    // rows left over from a deployment that has since turned storage off.
     const backup = await this.prisma.backup.findUnique({
       where: { id: backupId },
     });
@@ -439,14 +440,28 @@ export class BackupsService {
 
     this.logger.log(`Cleaning up ${abandoned.length} expired pending backup uploads`);
 
+    let cleaned = 0;
     for (const b of abandoned) {
       const stagingKey = `backups/${b.userId}/staging/${b.id}.bin`;
-      await this.storageService.deleteObject(b.storageKey).catch(() => {});
-      await this.storageService.deleteObject(stagingKey).catch(() => {});
-      await this.prisma.backup.delete({ where: { id: b.id } }).catch(() => {});
+      try {
+        // Remove storage objects before the row: if either delete fails, keep
+        // the row so the next sweep retries instead of orphaning objects.
+        await this.storageService.deleteObject(b.storageKey);
+        if (stagingKey !== b.storageKey) {
+          await this.storageService.deleteObject(stagingKey);
+        }
+        await this.prisma.backup.delete({ where: { id: b.id } });
+        cleaned += 1;
+      } catch (error) {
+        this.logger.warn(
+          `Failed to clean up abandoned backup ${b.id}; retaining row for retry: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
     }
 
-    return abandoned.length;
+    return cleaned;
   }
 
   private toMetadataDto(backup: {

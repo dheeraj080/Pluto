@@ -18,6 +18,12 @@ import {
 /** Upper bound on rows returned by a single pull; the client pages with the cursor. */
 const PULL_PAGE_SIZE = 500;
 
+/** Separates the timestamp and id parts of a composite pull cursor. */
+const CURSOR_SEPARATOR = '|';
+
+/** Device clocks may run slightly fast; beyond this we stamp the change server-side. */
+const MAX_FUTURE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
 type SyncableExpense = {
   id: string;
   categoryId: string;
@@ -76,7 +82,21 @@ export class SyncService {
    */
   async pull(userId: string, since?: string): Promise<SyncPullResponseDto> {
     const where: Prisma.ExpenseWhereInput = { userId };
-    if (since) where.updatedAt = { gt: new Date(since) };
+    if (since) {
+      const cursor = this.parsePullCursor(since);
+      if (cursor.id === undefined) {
+        // Backwards compatibility for timestamp-only cursors issued by older
+        // clients. Ties at the boundary are possible with this form.
+        where.updatedAt = { gt: cursor.updatedAt };
+      } else {
+        // Composite (updatedAt, id) keyset pagination: rows sharing the exact
+        // same updatedAt as the page boundary are not skipped.
+        where.OR = [
+          { updatedAt: { gt: cursor.updatedAt } },
+          { updatedAt: cursor.updatedAt, id: { gt: cursor.id } },
+        ];
+      }
+    }
 
     const rows = await this.prisma.expense.findMany({
       where,
@@ -98,7 +118,7 @@ export class SyncService {
     });
 
     const last = rows[rows.length - 1];
-    const cursor = last ? last.updatedAt.toISOString() : (since ?? SYNC_EPOCH);
+    const cursor = last ? this.formatPullCursor(last) : (since ?? SYNC_EPOCH);
 
     return {
       expenses: rows.map((row) => this.toSyncedExpense(row)),
@@ -107,11 +127,43 @@ export class SyncService {
     };
   }
 
+  /**
+   * Parses either the composite `<iso>|<id>` cursor or a legacy bare ISO
+   * timestamp used by older clients. Throws 400 on malformed input.
+   */
+  private parsePullCursor(since: string): { updatedAt: Date; id?: string } {
+    const separatorIndex = since.indexOf(CURSOR_SEPARATOR);
+    const datePart = separatorIndex === -1 ? since : since.slice(0, separatorIndex);
+    const idPart = separatorIndex === -1 ? undefined : since.slice(separatorIndex + 1);
+    const updatedAt = new Date(datePart);
+
+    if (
+      Number.isNaN(updatedAt.getTime()) ||
+      (idPart !== undefined && (idPart.length === 0 || idPart.includes(CURSOR_SEPARATOR)))
+    ) {
+      throw new BadRequestException('Invalid sync cursor');
+    }
+
+    return { updatedAt, id: idPart };
+  }
+
+  private formatPullCursor(row: { updatedAt: Date; id: string }): string {
+    return `${row.updatedAt.toISOString()}${CURSOR_SEPARATOR}${row.id}`;
+  }
+
   private async applyChange(userId: string, change: SyncChangeDto): Promise<SyncPushResultDto> {
-    const clientUpdatedAt = new Date(change.clientUpdatedAt);
-    if (Number.isNaN(clientUpdatedAt.getTime())) {
+    const rawClientUpdatedAt = new Date(change.clientUpdatedAt);
+    if (Number.isNaN(rawClientUpdatedAt.getTime())) {
       return { id: change.id, status: 'failed', reason: 'Invalid clientUpdatedAt' };
     }
+
+    // A skewed-forward device clock must not win every future LWW conflict.
+    // Clamp timestamps beyond the allowed skew to server time.
+    const now = Date.now();
+    const clientUpdatedAt =
+      rawClientUpdatedAt.getTime() > now + MAX_FUTURE_CLOCK_SKEW_MS
+        ? new Date(now)
+        : rawClientUpdatedAt;
 
     if (change.entity === 'budget') {
       return this.applyBudgetChange(userId, change, clientUpdatedAt);

@@ -306,6 +306,45 @@ describe('BackupsService', () => {
     expect(mockPrismaService.backup.delete).toHaveBeenCalledWith({ where: { id: 'b-1' } });
   });
 
+  it('should clean up expired pending backups only after storage deletes succeed', async () => {
+    mockPrismaService.backup.findMany.mockResolvedValue([
+      { id: 'b-ok', userId: 'user-1', storageKey: 'backups/user-1/b-ok.snap' },
+      { id: 'b-fail', userId: 'user-1', storageKey: 'backups/user-1/b-fail.snap' },
+    ]);
+    mockStorageService.deleteObject
+      .mockResolvedValueOnce(undefined) // b-ok final object
+      .mockResolvedValueOnce(undefined) // b-ok staging object
+      .mockRejectedValueOnce(new Error('S3 unavailable')); // b-fail final object
+    mockPrismaService.backup.delete.mockResolvedValue({ id: 'b-ok' });
+
+    const cleaned = await backupsService.cleanupAbandonedUploads();
+
+    expect(cleaned).toBe(1);
+    expect(mockPrismaService.backup.delete).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.backup.delete).toHaveBeenCalledWith({ where: { id: 'b-ok' } });
+  });
+
+  it('should allow deleting a backup record when object storage is disabled', async () => {
+    mockStorageService.isEnabled.mockReturnValue(false);
+    mockPrismaService.backup.findUnique.mockResolvedValue({
+      id: 'backup-disabled',
+      userId: 'user-1',
+      storageKey: 'backups/user-1/backup-disabled.snap',
+      status: BackupStatus.COMPLETED,
+    });
+    mockPrismaService.backup.delete.mockResolvedValue({ id: 'backup-disabled' });
+
+    const result = await backupsService.deleteBackup('user-1', 'backup-disabled');
+
+    expect(result.success).toBe(true);
+    expect(mockStorageService.deleteObject).toHaveBeenCalledWith(
+      'backups/user-1/backup-disabled.snap',
+    );
+    expect(mockPrismaService.backup.delete).toHaveBeenCalledWith({
+      where: { id: 'backup-disabled' },
+    });
+  });
+
   it('should reject storage-dependent operations with 503 when object storage is disabled', async () => {
     mockStorageService.isEnabled.mockReturnValue(false);
 

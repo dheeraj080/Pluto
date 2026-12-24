@@ -2449,7 +2449,7 @@ export interface components {
             expenses: components["schemas"]["SyncedExpenseDto"][];
             /**
              * @description Opaque cursor to pass as `since` on the next pull
-             * @example 2026-10-10T09:00:00.000Z
+             * @example 2026-10-10T09:00:00.000Z|f47ac10b-58cc-4372-a567-0e02b2c3d479
              */
             cursor: string;
             /**
@@ -4287,7 +4287,7 @@ export interface operations {
     SyncController_pull: {
         parameters: {
             query?: {
-                /** @description Return changes strictly after this ISO timestamp; omit for a full snapshot */
+                /** @description Opaque cursor returned by a previous pull (or a legacy ISO timestamp); omit for a full snapshot */
                 since?: string;
             };
             header?: never;

@@ -155,6 +155,21 @@ describe('SyncService', () => {
       expect(typeof result.cursor).toBe('string');
     });
 
+    it('clamps a far-future clientUpdatedAt to server time', async () => {
+      mockPrismaService.expense.findUnique.mockResolvedValue(null);
+      const future = '2999-01-01T00:00:00.000Z';
+
+      const before = Date.now();
+      const result = await service.push(USER_A, [makeChange({ clientUpdatedAt: future })]);
+      const after = Date.now();
+
+      expect(result.results[0]).toMatchObject({ id: EXPENSE_ID, status: 'applied' });
+      const stored = mockPrismaService.expense.upsert.mock.calls[0][0].create
+        .clientUpdatedAt as Date;
+      expect(stored.getTime()).toBeGreaterThanOrEqual(before);
+      expect(stored.getTime()).toBeLessThanOrEqual(after);
+    });
+
     it('clears a tombstone when a newer write arrives', async () => {
       mockPrismaService.expense.findUnique.mockResolvedValue({
         userId: USER_A,
@@ -530,10 +545,50 @@ describe('SyncService', () => {
       expect(result.expenses[0].deletedAt).toBe('2026-10-03T10:00:00.000Z');
       expect(result.expenses[0].incurredOn).toBe('2026-10-03');
       expect(result.expenses[0].amount).toBe(12.5);
-      expect(result.cursor).toBe('2026-10-03T10:00:00.000Z');
+      expect(result.cursor).toBe(`2026-10-03T10:00:00.000Z|${EXPENSE_ID}`);
     });
 
-    it('only selects rows changed after the cursor', async () => {
+    it('accepts a tuple cursor and selects rows after it without skipping ties', async () => {
+      mockPrismaService.expense.findMany.mockResolvedValue([
+        {
+          id: EXPENSE_ID,
+          categoryId: CATEGORY_ID,
+          amount: new Prisma.Decimal('12.50'),
+          currency: 'USD',
+          description: null,
+          incurredOn: new Date('2026-10-03T00:00:00.000Z'),
+          paymentMethod: null,
+          recurringExpenseId: null,
+          clientUpdatedAt: new Date('2026-10-03T09:00:00.000Z'),
+          updatedAt: new Date('2026-10-03T10:00:00.000Z'),
+          deletedAt: null,
+        },
+      ]);
+
+      const result = await service.pull(USER_A, `2026-10-03T10:00:00.000Z|${OTHER_ID}`);
+
+      expect(mockPrismaService.expense.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: USER_A,
+            OR: [
+              { updatedAt: { gt: new Date('2026-10-03T10:00:00.000Z') } },
+              {
+                updatedAt: new Date('2026-10-03T10:00:00.000Z'),
+                id: { gt: OTHER_ID },
+              },
+            ],
+          },
+        }),
+      );
+      expect(result.cursor).toBe(`2026-10-03T10:00:00.000Z|${EXPENSE_ID}`);
+    });
+
+    it('rejects a malformed cursor with 400', async () => {
+      await expect(service.pull(USER_A, 'not-a-date|id')).rejects.toThrow('Invalid sync cursor');
+    });
+
+    it('only selects rows changed after a legacy timestamp cursor', async () => {
       mockPrismaService.expense.findMany.mockResolvedValue([]);
 
       await service.pull(USER_A, '2026-10-03T09:00:00.000Z');

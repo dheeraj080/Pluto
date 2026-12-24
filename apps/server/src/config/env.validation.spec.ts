@@ -168,6 +168,18 @@ describe('validateEnvironment', () => {
     );
   });
 
+  it('should reject a malformed EXCHANGE_RATE_SCHEDULE', () => {
+    const invalidConfig = {
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/pluto_db',
+      JWT_ACCESS_SECRET: 'development_jwt_access_secret_min_32_characters_long_12345',
+      EXCHANGE_RATE_SCHEDULE: 'every day',
+    };
+
+    expect(() => validateEnvironment(invalidConfig)).toThrow(
+      'EXCHANGE_RATE_SCHEDULE must be a 5- or 6-field cron expression',
+    );
+  });
+
   describe('boolean coercion', () => {
     const baseConfig = {
       DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/pluto_db',

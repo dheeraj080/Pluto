@@ -58,8 +58,12 @@ async function bootstrap(): Promise<void> {
       next: () => void,
     ) => {
       const incoming = req.headers['x-request-id'];
+      // Only accept a bounded, log-safe correlation id from upstream; anything
+      // else is replaced with a freshly generated UUID.
       const requestId =
-        typeof incoming === 'string' && incoming.length > 0 ? incoming : randomUUID();
+        typeof incoming === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(incoming)
+          ? incoming
+          : randomUUID();
       req.id = requestId;
       res.setHeader('X-Request-Id', requestId);
       next();

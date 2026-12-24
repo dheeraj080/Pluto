@@ -84,6 +84,13 @@ describe('Pluto Server API (e2e)', () => {
       upsert: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    subscription: {
+      // Paid fixtures are active subscribers unless a test overrides this.
+      findFirst: jest.fn().mockResolvedValue({
+        status: 'ACTIVE',
+        currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      }),
+    },
     expenseCategory: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
@@ -1399,8 +1406,9 @@ describe('Pluto Server API (e2e)', () => {
         },
       ]);
 
+      const previousId = 'c0000000-0000-4000-8000-000000000000';
       const response = await request(server)
-        .get('/v1/sync/pull?since=2026-10-10T09:00:00.000Z')
+        .get(`/v1/sync/pull?since=${encodeURIComponent(`2026-10-10T09:00:00.000Z|${previousId}`)}`)
         .set(auth())
         .expect(200);
 
@@ -1408,11 +1416,17 @@ describe('Pluto Server API (e2e)', () => {
         expect.objectContaining({
           where: {
             userId: syncUserId,
-            updatedAt: { gt: new Date('2026-10-10T09:00:00.000Z') },
+            OR: [
+              { updatedAt: { gt: new Date('2026-10-10T09:00:00.000Z') } },
+              {
+                updatedAt: new Date('2026-10-10T09:00:00.000Z'),
+                id: { gt: previousId },
+              },
+            ],
           },
         }),
       );
-      expect(response.body.data.cursor).toBe('2026-10-10T09:00:00.000Z');
+      expect(response.body.data.cursor).toBe(`2026-10-10T09:00:00.000Z|${expenseId}`);
       expect(response.body.data.hasMore).toBe(false);
       expect(response.body.data.expenses).toEqual([
         {

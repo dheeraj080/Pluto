@@ -1,9 +1,12 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
+import { SchedulerRegistry } from '@nestjs/schedule';
+import { CronJob } from 'cron';
 import { ConfigService } from '@nestjs/config';
 import * as os from 'os';
 import { RatesService } from './rates.service';
 import { PrismaService } from '../../database/prisma.service';
+
+const DAILY_SYNC_JOB_NAME = 'exchange-rate-daily-sync';
 
 @Injectable()
 export class RatesScheduler implements OnApplicationBootstrap {
@@ -14,11 +17,17 @@ export class RatesScheduler implements OnApplicationBootstrap {
     private readonly ratesService: RatesService,
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly schedulerRegistry: SchedulerRegistry,
   ) {
     this.instanceId = `${os.hostname()}-${process.pid}-${Math.random().toString(36).substring(2, 8)}`;
   }
 
   async onApplicationBootstrap(): Promise<void> {
+    // Register the cron dynamically from validated config instead of a
+    // decorator evaluated at import time (which would miss .env values loaded
+    // later by ConfigModule and bypass env validation).
+    this.registerDailySyncCron();
+
     // Initial rates check on boot
     try {
       const existing = await this.prisma.rateSnapshot.findFirst({
@@ -38,10 +47,36 @@ export class RatesScheduler implements OnApplicationBootstrap {
     }
   }
 
+  private registerDailySyncCron(): void {
+    if (this.schedulerRegistry.doesExist('cron', DAILY_SYNC_JOB_NAME)) {
+      return;
+    }
+
+    const cronTime =
+      this.configService.get<string>('EXCHANGE_RATE_SCHEDULE', '0 4 * * *') || '0 4 * * *';
+
+    const job = CronJob.from({
+      cronTime,
+      timeZone: 'UTC',
+      start: true,
+      onTick: () => {
+        void this.handleDailyRateSync().catch((err: unknown) => {
+          this.logger.error(
+            `Scheduled exchange rate sync failed: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        });
+      },
+    });
+
+    this.schedulerRegistry.addCronJob(DAILY_SYNC_JOB_NAME, job);
+    this.logger.log(`Daily exchange rate sync scheduled (${cronTime} UTC)`);
+  }
+
   /**
    * Daily scheduled exchange rate sync (Default: 04:00 AM UTC)
    */
-  @Cron(process.env.EXCHANGE_RATE_SCHEDULE || '0 4 * * *')
   async handleDailyRateSync(): Promise<void> {
     this.logger.log('Scheduled exchange rate sync triggered');
     await this.executeSyncWithLock();
